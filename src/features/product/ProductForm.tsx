@@ -1,0 +1,254 @@
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import * as z from "zod";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { useCreateProduct, useUpdateProduct, useProduct } from "./useProducts";
+import { useCategories } from "../category/useCategories";
+import type { TablesInsert } from "../../types/supabase";
+import { FieldLabel } from "@/components/ui/field";
+import SingleFileUpload from "@/components/SingleFileUpload";
+
+type ProductInsert = TablesInsert<"products">;
+
+const productFormSchema = z.object({
+  name_en: z
+    .string()
+    .min(1, "Product name is required")
+    .min(2, "Product name must be at least 2 characters"),
+  name_fr: z.string().optional(),
+  brand: z.string().optional(),
+  price: z
+    .number()
+    .min(0, "Price must be at least 0")
+    .positive("Price must be positive"),
+  stock_quantity: z
+    .number()
+    .min(0, "Stock quantity must be at least 0")
+    .nullable()
+    .optional(),
+  points_earned: z
+    .number()
+    .min(0, "Points earned must be at least 0")
+    .nullable()
+    .optional(),
+  category_id: z.number().min(1, "Category is required"),
+  image_url: z.string().optional(),
+});
+
+type ProductFormValues = z.infer<typeof productFormSchema>;
+
+interface ProductFormProps {
+  children: React.ReactNode;
+  id?: string;
+}
+
+export function ProductForm({ children, id }: ProductFormProps) {
+  const [open, setOpen] = useState(false);
+
+  const { data: productData } = useProduct(id);
+  const createProduct = useCreateProduct();
+  const updateProduct = useUpdateProduct();
+  const { data: categories } = useCategories();
+
+  const form = useForm<ProductFormValues>({
+    resolver: zodResolver(productFormSchema),
+    defaultValues: {
+      name_en: "",
+      name_fr: "",
+      brand: "",
+      price: 0,
+      stock_quantity: null,
+      points_earned: null,
+      category_id: 0,
+      image_url: "",
+    },
+    values: productData
+      ? {
+          name_en: productData.name_en || "",
+          name_fr: productData.name_fr || "",
+          brand: productData.brand || "",
+          price: productData.price || 0,
+          stock_quantity: productData.stock_quantity,
+          points_earned: productData.points_earned,
+          category_id: productData.category_id || 0,
+          image_url: productData.image_url || "",
+        }
+      : undefined,
+  });
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+    setValue,
+    watch,
+  } = form;
+
+  const onSubmit = (values: ProductFormValues) => {
+    try {
+      if (id) {
+        updateProduct.mutate(
+          { id, updates: values as any },
+          {
+            onSuccess: () => {
+              setOpen(false);
+              reset();
+            },
+            onError: (error) => {
+              alert(`Error updating product: ${error.message}`);
+            },
+          }
+        );
+      } else {
+        createProduct.mutate(values as ProductInsert, {
+          onSuccess: () => {
+            setOpen(false);
+            reset();
+          },
+          onError: (error) => {
+            alert(`Error creating product: ${error.message}`);
+          },
+        });
+      }
+    } catch (error) {
+      console.error("Error saving product:", error);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent className="sm:max-w-[425px]">
+        <DialogHeader>
+          <DialogTitle>{id ? "Edit Product" : "Create Product"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3 mt-6">
+          <div>
+            <FieldLabel htmlFor="name_en">Name (English)</FieldLabel>
+            <Input {...register("name_en")} placeholder="Product name" />
+            {errors.name_en && (
+              <p className="text-sm text-red-600 mt-1">
+                {errors.name_en.message}
+              </p>
+            )}
+          </div>
+          <div>
+            <FieldLabel htmlFor="name_fr">Name (French)</FieldLabel>
+            <Input {...register("name_fr")} placeholder="Nom du produit" />
+          </div>
+          <div className="grid grid-cols-2 gap-4"></div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <FieldLabel htmlFor="category">Category</FieldLabel>
+              <Select
+                value={watch("category_id")?.toString() || ""}
+                onValueChange={(value) =>
+                  setValue("category_id", Number(value))
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select a category" />
+                </SelectTrigger>
+                <SelectContent>
+                  {categories?.data?.map((category) => (
+                    <SelectItem
+                      key={category.id}
+                      value={category.id.toString()}
+                    >
+                      {category.name_en}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errors.category_id && (
+                <p className="text-sm text-red-600 mt-1">
+                  {errors.category_id.message}
+                </p>
+              )}
+            </div>
+            <div>
+              <FieldLabel htmlFor="brand">Brand</FieldLabel>
+              <Input {...register("brand")} placeholder="Brand name" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-4">
+            <div>
+              <FieldLabel htmlFor="price">Price</FieldLabel>
+              <Input
+                type="number"
+                step="0.01"
+                {...register("price", { valueAsNumber: true })}
+                placeholder="0.00"
+              />
+              {errors.price && (
+                <p className="text-sm text-red-600 mt-1">
+                  {errors.price.message}
+                </p>
+              )}
+            </div>
+            <div>
+              <FieldLabel htmlFor="stock_quantity">Stock</FieldLabel>
+              <Input
+                type="number"
+                {...register("stock_quantity", { valueAsNumber: true })}
+                placeholder="0"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="points_earned">Points</FieldLabel>
+              <Input
+                type="number"
+                {...register("points_earned", { valueAsNumber: true })}
+                placeholder="0"
+              />
+            </div>
+          </div>
+
+          <div>
+            <SingleFileUpload
+              value={watch("image_url")}
+              onChange={(url) => setValue("image_url", url || "")}
+              accept="image/*"
+              label="Product Image"
+              bucket="images"
+              folder="product"
+              error={errors.image_url?.message}
+            />
+          </div>
+
+          <div className="flex justify-end space-x-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={createProduct.isPending}>
+              {createProduct.isPending ? "Creating..." : "Create Product"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,12 +1,19 @@
 import { createBrowserRouter, Navigate } from "react-router";
-import LoginPage from "./pages/LoginPage";
-import HomePage from "./pages/HomePage";
-import RegisterPage from "./pages/RegisterPage";
-import DashboardLayout from "./layout/DashboardLayout";
-import ProductsPage from "./pages/ProductsPage";
+import { lazy } from "react";
 import AuthLayout from "./layout/AuthLayout";
+import DashboardLayout from "./layout/DashboardLayout";
 import { ProtectedRoute } from "./features/auth/ProtectedRoute";
 import { PublicRoute } from "./features/auth/PublicRoute";
+
+const LoginPage = lazy(() => import("./pages/LoginPage"));
+const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const ProductsPage = lazy(() => import("./pages/ProductsPage"));
+const CategoriesPage = lazy(() => import("./pages/CategoriesPage"));
+const CustomersPage = lazy(() => import("./pages/CustomersPage"));
+const AgentsPage = lazy(() => import("./pages/AgentsPage"));
+const PickupLocationsPage = lazy(() => import("./pages/PickupLocationsPage"));
+const OrdersPage = lazy(() => import("./pages/OrdersPage"));
+const TransactionsPage = lazy(() => import("./pages/TransactionsPage"));
 
 export const router = createBrowserRouter([
   {
@@ -26,11 +33,35 @@ export const router = createBrowserRouter([
           },
           {
             path: "home",
-            element: <HomePage />,
+            element: <DashboardPage />,
           },
           {
-            path: "books",
+            path: "products",
             element: <ProductsPage />,
+          },
+          {
+            path: "categories",
+            element: <CategoriesPage />,
+          },
+          {
+            path: "customers",
+            element: <CustomersPage />,
+          },
+          {
+            path: "agents",
+            element: <AgentsPage />,
+          },
+          {
+            path: "pickup-locations",
+            element: <PickupLocationsPage />,
+          },
+          {
+            path: "orders",
+            element: <OrdersPage />,
+          },
+          {
+            path: "transactions",
+            element: <TransactionsPage />,
           },
         ],
       },
@@ -50,11 +81,7 @@ export const router = createBrowserRouter([
           {
             path: "login",
             element: <LoginPage />,
-          },
-          {
-            path: "register",
-            element: <RegisterPage />,
-          },
+          }
         ],
       },
     ],

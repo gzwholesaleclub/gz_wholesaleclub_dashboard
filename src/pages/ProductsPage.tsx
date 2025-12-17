@@ -1,22 +1,45 @@
-import { DataTable } from "@/components/data-table";
-import data from "./data.json";
 import { SiteHeader } from "@/components/site-header";
+import { ProductTable } from "@/features/product/ProductTable";
+import { ProductPagination } from "@/features/product/ProductPagination";
+import { PAGE_SIZE } from "../utils/constants";
+import { ProductTableToolbar } from "@/features/product/ProductTableToolbar";
+import { ProductColumns } from "@/features/product/ProductColumns";
+import { useProducts } from "@/features/product/useProducts";
+import { ProductForm } from "@/features/product/ProductForm";
+import { Button } from "@/components/ui/button";
 
 const ProductsPage = () => {
+    const { data, isLoading } = useProducts();
+
+  if (isLoading) return <div>Loading...</div>;
   return (
-       <>
-          <SiteHeader />
-          <div className="flex flex-1 flex-col">
-            <div className="@container/main flex flex-1 flex-col gap-2">
-              <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
-                {/* <SectionCards /> */}
-                <div className="px-4 lg:px-6">
-                  <DataTable data={data} />
+    <>
+      <SiteHeader title="Products" />
+      <div className="flex flex-1 flex-col">
+        <div className="@container/main flex flex-1 flex-col gap-2">
+          <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
+            <div className="px-4 lg:px-6">
+                <div className="flex justify-between items-center mb-4">
+                    <ProductTableToolbar />
+                    <ProductForm>
+                        <Button>Add Product</Button>
+                    </ProductForm>
                 </div>
-              </div>
+
+                <ProductTable
+                  columns={ProductColumns}
+                  data={data?.data ?? []}
+                />
+
+                <ProductPagination
+                  totalCount={data?.totalCount ?? 0}
+                  pageSize={PAGE_SIZE}
+                />
             </div>
           </div>
-        </>
+        </div>
+      </div>
+    </>
   );
 };
 

@@ -37,34 +37,6 @@ export function useLogin() {
 }
 
 /* ----------------------------------------
-   Register
----------------------------------------- */
-
-export function useRegister() {
-  return useMutation({
-    mutationFn: async ({
-      email,
-      password,
-      fullName,
-    }: RegisterCredentials) => {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-          },
-        },
-      });
-
-      if (error) throw error;
-
-      return data;
-    },
-  });
-}
-
-/* ----------------------------------------
    Logout
 ---------------------------------------- */
 

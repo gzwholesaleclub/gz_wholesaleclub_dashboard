@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useLogin } from "@/features/auth/useAuth"
+import { Label } from "@radix-ui/react-label"
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -61,7 +62,7 @@ export function LoginForm({
                 <Input
                   id="email"
                   type="email"
-                  placeholder="m@example.com"
+                  placeholder="Enter Email Address"
                   {...register("email")}
                 />
                 {errors.email && (
@@ -71,16 +72,11 @@ export function LoginForm({
               <Field>
                 <div className="flex items-center">
                   <FieldLabel htmlFor="password">Password</FieldLabel>
-                  <a
-                    href="#"
-                    className="ml-auto inline-block text-sm underline-offset-4 hover:underline"
-                  >
-                    Forgot your password?
-                  </a>
                 </div>
                 <Input
                   id="password"
                   type="password"
+                  placeholder="Enter Password"
                   {...register("password")}
                 />
                 {errors.password && (
