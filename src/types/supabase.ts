@@ -1,0 +1,879 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+  public: {
+    Tables: {
+      cart_items: {
+        Row: {
+          created_at: string | null
+          id: string
+          product_id: string | null
+          quantity: number
+          updated_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          product_id?: string | null
+          quantity: number
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          product_id?: string | null
+          quantity?: number
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cart_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cart_items_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      categories: {
+        Row: {
+          created_at: string | null
+          id: number
+          is_deleted: boolean | null
+          name_en: string
+          name_fr: string
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: number
+          is_deleted?: boolean | null
+          name_en: string
+          name_fr: string
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          is_deleted?: boolean | null
+          name_en?: string
+          name_fr?: string
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
+      membership_payments: {
+        Row: {
+          amount: number
+          auto_renew: boolean | null
+          created_at: string | null
+          currency: string | null
+          id: string
+          payment_provider: string | null
+          provider_payment_id: string | null
+          status: Database["public"]["Enums"]["payment_status"] | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          amount?: number
+          auto_renew?: boolean | null
+          created_at?: string | null
+          currency?: string | null
+          id?: string
+          payment_provider?: string | null
+          provider_payment_id?: string | null
+          status?: Database["public"]["Enums"]["payment_status"] | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          amount?: number
+          auto_renew?: boolean | null
+          created_at?: string | null
+          currency?: string | null
+          id?: string
+          payment_provider?: string | null
+          provider_payment_id?: string | null
+          status?: Database["public"]["Enums"]["payment_status"] | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "membership_payments_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notifications: {
+        Row: {
+          created_at: string | null
+          event: Database["public"]["Enums"]["notification_event"]
+          id: string
+          is_read: boolean | null
+          message: string
+          order_id: string | null
+          prepay_plan_id: string | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          event: Database["public"]["Enums"]["notification_event"]
+          id?: string
+          is_read?: boolean | null
+          message: string
+          order_id?: string | null
+          prepay_plan_id?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          event?: Database["public"]["Enums"]["notification_event"]
+          id?: string
+          is_read?: boolean | null
+          message?: string
+          order_id?: string | null
+          prepay_plan_id?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_prepay_plan_id_fkey"
+            columns: ["prepay_plan_id"]
+            isOneToOne: false
+            referencedRelation: "prepay_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      order_items: {
+        Row: {
+          created_at: string | null
+          id: string
+          order_id: string | null
+          points_earned_at_purchase: number | null
+          price_at_purchase: number | null
+          product_id: string | null
+          quantity: number
+          removal_reason: string | null
+          removed_by_agent: boolean | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          order_id?: string | null
+          points_earned_at_purchase?: number | null
+          price_at_purchase?: number | null
+          product_id?: string | null
+          quantity: number
+          removal_reason?: string | null
+          removed_by_agent?: boolean | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          order_id?: string | null
+          points_earned_at_purchase?: number | null
+          price_at_purchase?: number | null
+          product_id?: string | null
+          quantity?: number
+          removal_reason?: string | null
+          removed_by_agent?: boolean | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      orders: {
+        Row: {
+          created_at: string | null
+          id: string
+          payment_method: Database["public"]["Enums"]["payment_method"] | null
+          pickup_location_id: string | null
+          status: Database["public"]["Enums"]["order_status"] | null
+          total_amount: number | null
+          total_points_redeemed: number | null
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          pickup_location_id?: string | null
+          status?: Database["public"]["Enums"]["order_status"] | null
+          total_amount?: number | null
+          total_points_redeemed?: number | null
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          pickup_location_id?: string | null
+          status?: Database["public"]["Enums"]["order_status"] | null
+          total_amount?: number | null
+          total_points_redeemed?: number | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "orders_pickup_location_id_fkey"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "pickup_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "orders_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pickup_locations: {
+        Row: {
+          address: string
+          agent_user_id: string | null
+          created_at: string | null
+          id: string
+          is_deleted: boolean | null
+          name: string
+        }
+        Insert: {
+          address: string
+          agent_user_id?: string | null
+          created_at?: string | null
+          id?: string
+          is_deleted?: boolean | null
+          name: string
+        }
+        Update: {
+          address?: string
+          agent_user_id?: string | null
+          created_at?: string | null
+          id?: string
+          is_deleted?: boolean | null
+          name?: string
+        }
+        Relationships: []
+      }
+      point_transactions: {
+        Row: {
+          amount: number
+          created_at: string | null
+          description: string | null
+          id: string
+          related_order_id: string | null
+          transaction_type:
+            | Database["public"]["Enums"]["point_transaction_type"]
+            | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          amount: number
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          related_order_id?: string | null
+          transaction_type?:
+            | Database["public"]["Enums"]["point_transaction_type"]
+            | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          related_order_id?: string | null
+          transaction_type?:
+            | Database["public"]["Enums"]["point_transaction_type"]
+            | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "point_transactions_related_order_id_fkey"
+            columns: ["related_order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "point_transactions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      prepay_payments: {
+        Row: {
+          amount: number
+          created_at: string | null
+          deposit_date: string
+          id: string
+          payment_provider: string | null
+          prepay_plan_id: string | null
+          processed: boolean | null
+          provider_reference: string | null
+          status: Database["public"]["Enums"]["payment_status"] | null
+          updated_at: string | null
+        }
+        Insert: {
+          amount: number
+          created_at?: string | null
+          deposit_date: string
+          id?: string
+          payment_provider?: string | null
+          prepay_plan_id?: string | null
+          processed?: boolean | null
+          provider_reference?: string | null
+          status?: Database["public"]["Enums"]["payment_status"] | null
+          updated_at?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string | null
+          deposit_date?: string
+          id?: string
+          payment_provider?: string | null
+          prepay_plan_id?: string | null
+          processed?: boolean | null
+          provider_reference?: string | null
+          status?: Database["public"]["Enums"]["payment_status"] | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "prepay_payments_prepay_plan_id_fkey"
+            columns: ["prepay_plan_id"]
+            isOneToOne: false
+            referencedRelation: "prepay_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      prepay_plans: {
+        Row: {
+          created_at: string | null
+          id: string
+          next_deposit_date: string | null
+          plan_type: Database["public"]["Enums"]["prepay_plan_type"] | null
+          start_date: string | null
+          status: Database["public"]["Enums"]["prepay_status"] | null
+          updated_at: string | null
+          user_id: string | null
+          weekly_deposit_amount: number | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          next_deposit_date?: string | null
+          plan_type?: Database["public"]["Enums"]["prepay_plan_type"] | null
+          start_date?: string | null
+          status?: Database["public"]["Enums"]["prepay_status"] | null
+          updated_at?: string | null
+          user_id?: string | null
+          weekly_deposit_amount?: number | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          next_deposit_date?: string | null
+          plan_type?: Database["public"]["Enums"]["prepay_plan_type"] | null
+          start_date?: string | null
+          status?: Database["public"]["Enums"]["prepay_status"] | null
+          updated_at?: string | null
+          user_id?: string | null
+          weekly_deposit_amount?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "prepay_plans_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      products: {
+        Row: {
+          brand: string | null
+          category_id: number | null
+          created_at: string | null
+          id: string
+          image_url: string | null
+          is_deleted: boolean | null
+          name_en: string
+          name_fr: string
+          points_earned: number | null
+          price: number
+          stock_quantity: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          brand?: string | null
+          category_id?: number | null
+          created_at?: string | null
+          id?: string
+          image_url?: string | null
+          is_deleted?: boolean | null
+          name_en: string
+          name_fr: string
+          points_earned?: number | null
+          price: number
+          stock_quantity?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          brand?: string | null
+          category_id?: number | null
+          created_at?: string | null
+          id?: string
+          image_url?: string | null
+          is_deleted?: boolean | null
+          name_en?: string
+          name_fr?: string
+          points_earned?: number | null
+          price?: number
+          stock_quantity?: number | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "products_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          assigned_location_id: string | null
+          created_at: string | null
+          id: string
+          is_deleted: boolean | null
+          membership_end_date: string | null
+          membership_id: string
+          membership_start_date: string | null
+          membership_status:
+            | Database["public"]["Enums"]["membership_status"]
+            | null
+          membership_type: Database["public"]["Enums"]["membership_type"] | null
+          preferred_language:
+            | Database["public"]["Enums"]["language_type"]
+            | null
+          role: Database["public"]["Enums"]["user_role"] | null
+          total_points: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          assigned_location_id?: string | null
+          created_at?: string | null
+          id: string
+          is_deleted?: boolean | null
+          membership_end_date?: string | null
+          membership_id?: string
+          membership_start_date?: string | null
+          membership_status?:
+            | Database["public"]["Enums"]["membership_status"]
+            | null
+          membership_type?:
+            | Database["public"]["Enums"]["membership_type"]
+            | null
+          preferred_language?:
+            | Database["public"]["Enums"]["language_type"]
+            | null
+          role?: Database["public"]["Enums"]["user_role"] | null
+          total_points?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          assigned_location_id?: string | null
+          created_at?: string | null
+          id?: string
+          is_deleted?: boolean | null
+          membership_end_date?: string | null
+          membership_id?: string
+          membership_start_date?: string | null
+          membership_status?:
+            | Database["public"]["Enums"]["membership_status"]
+            | null
+          membership_type?:
+            | Database["public"]["Enums"]["membership_type"]
+            | null
+          preferred_language?:
+            | Database["public"]["Enums"]["language_type"]
+            | null
+          role?: Database["public"]["Enums"]["user_role"] | null
+          total_points?: number | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profiles_assigned_location_id_fkey"
+            columns: ["assigned_location_id"]
+            isOneToOne: false
+            referencedRelation: "pickup_locations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      referrals: {
+        Row: {
+          bonus_points_awarded: number | null
+          created_at: string | null
+          id: string
+          referee_id: string | null
+          referrer_id: string | null
+          status: Database["public"]["Enums"]["referral_status"] | null
+          updated_at: string | null
+        }
+        Insert: {
+          bonus_points_awarded?: number | null
+          created_at?: string | null
+          id?: string
+          referee_id?: string | null
+          referrer_id?: string | null
+          status?: Database["public"]["Enums"]["referral_status"] | null
+          updated_at?: string | null
+        }
+        Update: {
+          bonus_points_awarded?: number | null
+          created_at?: string | null
+          id?: string
+          referee_id?: string | null
+          referrer_id?: string | null
+          status?: Database["public"]["Enums"]["referral_status"] | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referrals_referee_id_fkey"
+            columns: ["referee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_referrer_id_fkey"
+            columns: ["referrer_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      activate_regular_membership: {
+        Args: { p_user_id: string }
+        Returns: undefined
+      }
+      add_points: {
+        Args: {
+          p_amount: number
+          p_description: string
+          p_order_id: string
+          p_type: Database["public"]["Enums"]["point_transaction_type"]
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      create_notification: {
+        Args: {
+          p_event: Database["public"]["Enums"]["notification_event"]
+          p_message: string
+          p_order_id?: string
+          p_prepay_plan_id?: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      is_admin: { Args: never; Returns: boolean }
+      process_weekly_prepay_bonus: { Args: never; Returns: undefined }
+      promote_user_to_agent: {
+        Args: { p_location_id: string; p_user_id: string }
+        Returns: undefined
+      }
+    }
+    Enums: {
+      language_type: "en" | "fr"
+      membership_status: "pending_payment" | "active" | "expired" | "cancelled"
+      membership_type: "none" | "regular" | "silver_prepay" | "gold_prepay"
+      notification_event:
+        | "new_order_for_agent"
+        | "order_confirmed"
+        | "pickup_ready"
+        | "order_completed"
+        | "points_earned"
+        | "weekly_prepay_points"
+        | "prepay_joined"
+        | "prepay_cancelled"
+        | "prepay_end_options"
+      order_status: "pending" | "confirmed_by_agent" | "completed" | "cancelled"
+      payment_method: "points" | "cash_at_pickup" | "card"
+      payment_status: "initiated" | "success" | "failed" | "refunded"
+      point_transaction_type:
+        | "purchase_earned"
+        | "weekly_bonus"
+        | "referral_bonus"
+        | "redeemed_for_purchase"
+        | "refund"
+      prepay_plan_type: "silver" | "gold"
+      prepay_status: "active" | "cancelled" | "completed"
+      referral_status: "pending" | "completed"
+      user_role: "customer" | "agent" | "admin"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
+  public: {
+    Enums: {
+      language_type: ["en", "fr"],
+      membership_status: ["pending_payment", "active", "expired", "cancelled"],
+      membership_type: ["none", "regular", "silver_prepay", "gold_prepay"],
+      notification_event: [
+        "new_order_for_agent",
+        "order_confirmed",
+        "pickup_ready",
+        "order_completed",
+        "points_earned",
+        "weekly_prepay_points",
+        "prepay_joined",
+        "prepay_cancelled",
+        "prepay_end_options",
+      ],
+      order_status: ["pending", "confirmed_by_agent", "completed", "cancelled"],
+      payment_method: ["points", "cash_at_pickup", "card"],
+      payment_status: ["initiated", "success", "failed", "refunded"],
+      point_transaction_type: [
+        "purchase_earned",
+        "weekly_bonus",
+        "referral_bonus",
+        "redeemed_for_purchase",
+        "refund",
+      ],
+      prepay_plan_type: ["silver", "gold"],
+      prepay_status: ["active", "cancelled", "completed"],
+      referral_status: ["pending", "completed"],
+      user_role: ["customer", "agent", "admin"],
+    },
+  },
+} as const
+
