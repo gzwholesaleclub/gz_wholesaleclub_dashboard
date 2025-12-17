@@ -74,7 +74,7 @@ export function useProducts() {
 /* ------------------------------------------------- */
 /* 🟦 FETCH SINGLE PRODUCT                          */
 /* ------------------------------------------------- */
-export function useProduct(id?: string) {
+export function useProduct(id?: string,options?: object) {
   return useQuery({
     queryKey: ["product", id],
     queryFn: async (): Promise<Product | null> => {
@@ -90,6 +90,7 @@ export function useProduct(id?: string) {
       return data;
     },
     enabled: !!id,
+    ...options,
   });
 }
 
@@ -105,7 +106,7 @@ export function useCreateProduct() {
         .from("products")
         .insert(payload)
         .select()
-        .single();
+        .maybeSingle();
 
       if (error) throw error;
       return data;
@@ -135,7 +136,7 @@ export function useUpdateProduct() {
         .update(updates)
         .eq("id", id)
         .select()
-        .single();
+        .maybeSingle();
 
       if (error) throw error;
       return data;

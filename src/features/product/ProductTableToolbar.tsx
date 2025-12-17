@@ -3,11 +3,11 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSearchParams } from "react-router";
-import { useCategories } from "../category/useCategories";
+import { useAllCategories } from "../category/useCategories";
 
 export function ProductTableToolbar() {
   const [params, setParams] = useSearchParams();
-  const { data: categories } = useCategories();
+  const { data: categories } = useAllCategories();
 
   return (
     <div className="flex items-center gap-2 mb-4">
@@ -43,7 +43,7 @@ export function ProductTableToolbar() {
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All Categories</SelectItem>
-          {categories?.data?.map((category) => (
+          {categories?.map((category) => (
             <SelectItem key={category.id} value={category.id.toString()}>
               {category.name_en}
             </SelectItem>

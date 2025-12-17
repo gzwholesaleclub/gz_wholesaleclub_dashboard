@@ -13,17 +13,10 @@ export const ProductColumns: ColumnDef<Product>[] = [
     header: "Image",
     cell: ({ row }) => {
       const imageUrl = row.original.image_url;
-      if (!imageUrl) {
-        return (
-          <div className="w-12 h-12 bg-gray-100 rounded flex items-center justify-center">
-            <span className="text-gray-400 text-xs">N/A</span>
-          </div>
-        );
-      }
       return (
         <img
-          src={imageUrl}
-          alt={row.original.name_en}
+          src={imageUrl ?? ""}
+          alt=""
           className="w-12 h-12 rounded object-cover"
         />
       );

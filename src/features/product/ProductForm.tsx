@@ -19,7 +19,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useCreateProduct, useUpdateProduct, useProduct } from "./useProducts";
-import { useCategories } from "../category/useCategories";
+import { useAllCategories } from "../category/useCategories";
 import type { TablesInsert } from "../../types/supabase";
 import { FieldLabel } from "@/components/ui/field";
 import SingleFileUpload from "@/components/SingleFileUpload";
@@ -47,7 +47,7 @@ const productFormSchema = z.object({
     .min(0, "Points earned must be at least 0")
     .nullable()
     .optional(),
-  category_id: z.number().min(1, "Category is required"),
+  category_id: z.string().min(1, "Category is required").nullable(),
   image_url: z.string().optional(),
 });
 
@@ -61,10 +61,10 @@ interface ProductFormProps {
 export function ProductForm({ children, id }: ProductFormProps) {
   const [open, setOpen] = useState(false);
 
-  const { data: productData } = useProduct(id);
+  const { data: productData } = useProduct(id,{enabled: !!id && open});
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
-  const { data: categories } = useCategories();
+  const { data: categories } = useAllCategories();
 
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
@@ -75,7 +75,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
       price: 0,
       stock_quantity: null,
       points_earned: null,
-      category_id: 0,
+      category_id: "",
       image_url: "",
     },
     values: productData
@@ -86,7 +86,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
           price: productData.price || 0,
           stock_quantity: productData.stock_quantity,
           points_earned: productData.points_earned,
-          category_id: productData.category_id || 0,
+          category_id: productData.category_id || null,
           image_url: productData.image_url || "",
         }
       : undefined,
@@ -161,14 +161,14 @@ export function ProductForm({ children, id }: ProductFormProps) {
               <Select
                 value={watch("category_id")?.toString() || ""}
                 onValueChange={(value) =>
-                  setValue("category_id", Number(value))
+                  setValue("category_id", value)
                 }
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select a category" />
                 </SelectTrigger>
                 <SelectContent>
-                  {categories?.data?.map((category) => (
+                  {categories?.map((category) => (
                     <SelectItem
                       key={category.id}
                       value={category.id.toString()}
@@ -244,7 +244,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
               Cancel
             </Button>
             <Button type="submit" disabled={createProduct.isPending}>
-              {createProduct.isPending ? "Creating..." : "Create Product"}
+              {id ? "Edit Product" : "Create Product"}
             </Button>
           </div>
         </form>

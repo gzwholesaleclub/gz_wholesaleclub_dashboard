@@ -66,6 +66,15 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA "extensions";
 
 
 
+CREATE TYPE "public"."alternative_request_status" AS ENUM (
+    'pending',
+    'resolved'
+);
+
+
+ALTER TYPE "public"."alternative_request_status" OWNER TO "postgres";
+
+
 CREATE TYPE "public"."language_type" AS ENUM (
     'en',
     'fr'
@@ -233,6 +242,56 @@ $$;
 
 
 ALTER FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."add_alternative_product"("p_request_id" "uuid", "p_new_product_id" "uuid", "p_quantity" integer DEFAULT 1) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_order_id UUID;
+BEGIN
+  -- Validate request belongs to user and is pending
+  SELECT order_id INTO v_order_id
+  FROM order_alternative_requests
+  WHERE id = p_request_id
+    AND status = 'pending'
+    AND order_id IN (
+      SELECT id FROM orders WHERE user_id = auth.uid()
+    );
+
+  IF v_order_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid or unauthorized alternative request';
+  END IF;
+
+  -- Add new order item
+  INSERT INTO order_items (
+    order_id,
+    product_id,
+    quantity,
+    price_at_purchase,
+    points_earned_at_purchase
+  )
+  SELECT
+    v_order_id,
+    p.id,
+    p_quantity,
+    p.price,
+    p.points_earned
+  FROM products p
+  WHERE p.id = p_new_product_id;
+
+  -- Mark request resolved
+  UPDATE order_alternative_requests
+  SET
+    status = 'resolved',
+    updated_at = now()
+  WHERE id = p_request_id;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."add_alternative_product"("p_request_id" "uuid", "p_new_product_id" "uuid", "p_quantity" integer) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") RETURNS "void"
@@ -568,32 +627,16 @@ ALTER TABLE "public"."cart_items" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."categories" (
-    "id" integer NOT NULL,
     "name_en" "text" NOT NULL,
     "name_fr" "text" NOT NULL,
     "is_deleted" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"()
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL
 );
 
 
 ALTER TABLE "public"."categories" OWNER TO "postgres";
-
-
-CREATE SEQUENCE IF NOT EXISTS "public"."categories_id_seq"
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE "public"."categories_id_seq" OWNER TO "postgres";
-
-
-ALTER SEQUENCE "public"."categories_id_seq" OWNED BY "public"."categories"."id";
-
 
 
 CREATE SEQUENCE IF NOT EXISTS "public"."membership_id_seq"
@@ -638,6 +681,21 @@ CREATE TABLE IF NOT EXISTS "public"."notifications" (
 
 
 ALTER TABLE "public"."notifications" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."order_alternative_requests" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "order_item_id" "uuid" NOT NULL,
+    "requested_by" "uuid" NOT NULL,
+    "status" "public"."alternative_request_status" DEFAULT 'pending'::"public"."alternative_request_status",
+    "note" "text",
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "updated_at" timestamp with time zone DEFAULT "now"()
+);
+
+
+ALTER TABLE "public"."order_alternative_requests" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."order_items" (
@@ -737,7 +795,6 @@ ALTER TABLE "public"."prepay_plans" OWNER TO "postgres";
 
 CREATE TABLE IF NOT EXISTS "public"."products" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "category_id" integer,
     "image_url" "text",
     "name_en" "text" NOT NULL,
     "name_fr" "text" NOT NULL,
@@ -747,7 +804,8 @@ CREATE TABLE IF NOT EXISTS "public"."products" (
     "stock_quantity" integer DEFAULT 0,
     "is_deleted" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"()
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "category_id" "uuid"
 );
 
 
@@ -788,10 +846,6 @@ CREATE TABLE IF NOT EXISTS "public"."referrals" (
 ALTER TABLE "public"."referrals" OWNER TO "postgres";
 
 
-ALTER TABLE ONLY "public"."categories" ALTER COLUMN "id" SET DEFAULT "nextval"('"public"."categories_id_seq"'::"regclass");
-
-
-
 ALTER TABLE ONLY "public"."cart_items"
     ADD CONSTRAINT "cart_items_pkey" PRIMARY KEY ("id");
 
@@ -814,6 +868,16 @@ ALTER TABLE ONLY "public"."membership_payments"
 
 ALTER TABLE ONLY "public"."notifications"
     ADD CONSTRAINT "notifications_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."order_alternative_requests"
+    ADD CONSTRAINT "order_alternative_requests_order_item_id_key" UNIQUE ("order_item_id");
+
+
+
+ALTER TABLE ONLY "public"."order_alternative_requests"
+    ADD CONSTRAINT "order_alternative_requests_pkey" PRIMARY KEY ("id");
 
 
 
@@ -931,6 +995,21 @@ ALTER TABLE ONLY "public"."notifications"
 
 ALTER TABLE ONLY "public"."notifications"
     ADD CONSTRAINT "notifications_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."order_alternative_requests"
+    ADD CONSTRAINT "order_alternative_requests_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."order_alternative_requests"
+    ADD CONSTRAINT "order_alternative_requests_order_item_id_fkey" FOREIGN KEY ("order_item_id") REFERENCES "public"."order_items"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."order_alternative_requests"
+    ADD CONSTRAINT "order_alternative_requests_requested_by_fkey" FOREIGN KEY ("requested_by") REFERENCES "public"."profiles"("id");
 
 
 
@@ -1106,6 +1185,13 @@ CREATE POLICY "Agents can view order items" ON "public"."order_items" FOR SELECT
 
 
 
+CREATE POLICY "Agents create alternative requests" ON "public"."order_alternative_requests" FOR INSERT WITH CHECK ((("requested_by" = "auth"."uid"()) AND (EXISTS ( SELECT 1
+   FROM ("public"."orders" "o"
+     JOIN "public"."profiles" "p" ON (("p"."id" = "auth"."uid"())))
+  WHERE (("o"."id" = "order_alternative_requests"."order_id") AND ("p"."role" = 'agent'::"public"."user_role") AND ("o"."pickup_location_id" = "p"."assigned_location_id"))))));
+
+
+
 CREATE POLICY "Agents read own location orders" ON "public"."orders" FOR SELECT USING (("pickup_location_id" = ( SELECT "profiles"."assigned_location_id"
    FROM "public"."profiles"
   WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'agent'::"public"."user_role")))));
@@ -1149,6 +1235,12 @@ CREATE POLICY "Customers read own prepay payments" ON "public"."prepay_payments"
 
 
 CREATE POLICY "Customers read own profile" ON "public"."profiles" FOR SELECT USING (("id" = "auth"."uid"()));
+
+
+
+CREATE POLICY "Customers view own alternative requests" ON "public"."order_alternative_requests" FOR SELECT USING (("order_id" IN ( SELECT "orders"."id"
+   FROM "public"."orders"
+  WHERE ("orders"."user_id" = "auth"."uid"()))));
 
 
 
@@ -1196,6 +1288,9 @@ ALTER TABLE "public"."membership_payments" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."notifications" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."order_alternative_requests" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."order_items" ENABLE ROW LEVEL SECURITY;
@@ -1426,6 +1521,12 @@ GRANT ALL ON FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid")
 
 
 
+GRANT ALL ON FUNCTION "public"."add_alternative_product"("p_request_id" "uuid", "p_new_product_id" "uuid", "p_quantity" integer) TO "anon";
+GRANT ALL ON FUNCTION "public"."add_alternative_product"("p_request_id" "uuid", "p_new_product_id" "uuid", "p_quantity" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."add_alternative_product"("p_request_id" "uuid", "p_new_product_id" "uuid", "p_quantity" integer) TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") TO "anon";
 GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") TO "service_role";
@@ -1519,12 +1620,6 @@ GRANT ALL ON TABLE "public"."categories" TO "service_role";
 
 
 
-GRANT ALL ON SEQUENCE "public"."categories_id_seq" TO "anon";
-GRANT ALL ON SEQUENCE "public"."categories_id_seq" TO "authenticated";
-GRANT ALL ON SEQUENCE "public"."categories_id_seq" TO "service_role";
-
-
-
 GRANT ALL ON SEQUENCE "public"."membership_id_seq" TO "anon";
 GRANT ALL ON SEQUENCE "public"."membership_id_seq" TO "authenticated";
 GRANT ALL ON SEQUENCE "public"."membership_id_seq" TO "service_role";
@@ -1540,6 +1635,12 @@ GRANT ALL ON TABLE "public"."membership_payments" TO "service_role";
 GRANT ALL ON TABLE "public"."notifications" TO "anon";
 GRANT ALL ON TABLE "public"."notifications" TO "authenticated";
 GRANT ALL ON TABLE "public"."notifications" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."order_alternative_requests" TO "anon";
+GRANT ALL ON TABLE "public"."order_alternative_requests" TO "authenticated";
+GRANT ALL ON TABLE "public"."order_alternative_requests" TO "service_role";
 
 
 

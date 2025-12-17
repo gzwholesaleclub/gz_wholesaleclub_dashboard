@@ -68,6 +68,19 @@ export function useCategories() {
   });
 }
 
+// 🟨 FETCH ALL CATEGORIES
+export function useAllCategories(){
+  return useQuery({
+    queryKey:["all-categories"],
+    queryFn:async():Promise<Category[]>=>{
+      const {data,error}=await supabase.from("categories").select("*").eq("is_deleted",false);
+      if(error) throw error;
+      return data;
+    },
+    placeholderData:(previousData)=>previousData,
+  })
+}
+
 /* ------------------------------------------------- */
 /* 🟦 FETCH SINGLE CATEGORY                         */
 /* ------------------------------------------------- */
