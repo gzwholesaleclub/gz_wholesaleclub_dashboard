@@ -392,6 +392,8 @@ $$;
 
 ALTER FUNCTION "public"."is_admin"() OWNER TO "postgres";
 
+GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated; 
+
 
 COMMENT ON FUNCTION "public"."is_admin"() IS 'Returns true if the current authenticated user has admin role.';
 
