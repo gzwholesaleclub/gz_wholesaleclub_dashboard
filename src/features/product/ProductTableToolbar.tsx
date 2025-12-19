@@ -1,11 +1,16 @@
 // components/ProductTableToolbar.tsx
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RefetchButton } from "@/components/ui/RefetchButton";
 import { useSearchParams } from "react-router";
 import { useAllCategories } from "../category/useCategories";
 
-export function ProductTableToolbar() {
+interface ProductTableToolbarProps {
+  onRefetch?: () => Promise<any>;
+  isLoading?: boolean;
+}
+
+export function ProductTableToolbar({ onRefetch, isLoading = false }: ProductTableToolbarProps) {
   const [params, setParams] = useSearchParams();
   const { data: categories } = useAllCategories();
 
@@ -51,29 +56,32 @@ export function ProductTableToolbar() {
         </SelectContent>
       </Select>
 
-      <Button
-        variant="outline"
-        onClick={() =>
+      <Select
+        value={params.get("sort") || "name-asc"}
+        onValueChange={(value) => {
           setParams(prev => {
-            prev.set("sort", "price-asc");
+            prev.set("sort", value);
+            prev.set("page", "1");
             return prev;
-          })
-        }
+          });
+        }}
       >
-        Price ↑
-      </Button>
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="Sort by" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="name-asc">Name (A-Z)</SelectItem>
+          <SelectItem value="name-desc">Name (Z-A)</SelectItem>
+          <SelectItem value="created_at-asc">Created (Earliest)</SelectItem>
+          <SelectItem value="created_at-desc">Created (Latest)</SelectItem>
+          <SelectItem value="price-asc">Price (Low to High)</SelectItem>
+          <SelectItem value="price-desc">Price (High to Low)</SelectItem>
+        </SelectContent>
+      </Select>
 
-      <Button
-        variant="outline"
-        onClick={() =>
-          setParams(prev => {
-            prev.set("sort", "price-desc");
-            return prev;
-          })
-        }
-      >
-        Price ↓
-      </Button>
+      {onRefetch && (
+        <RefetchButton onRefetch={onRefetch} isLoading={isLoading} />
+      )}
     </div>
   );
 }

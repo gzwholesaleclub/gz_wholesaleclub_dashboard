@@ -6,7 +6,6 @@ import { PAGE_SIZE } from "../../utils/constants";
 // 👇 import ONLY from generated types
 import type {
   Tables,
-  TablesInsert,
   TablesUpdate,
 } from "../../types/supabase";
 
@@ -14,7 +13,6 @@ import type {
 /* 🧠 TYPES (FROM SUPABASE GENERATED TYPES)          */
 /* ------------------------------------------------- */
 type Customer = Tables<"profiles">;
-type CustomerInsert = TablesInsert<"profiles">;
 type CustomerUpdate = TablesUpdate<"profiles">;
 
 /* ------------------------------------------------- */
@@ -93,28 +91,6 @@ export function useCustomer(id?: string, options?: object) {
   });
 }
 
-/* ------------------------------------------------- */
-/* ➕ CREATE CUSTOMER                                */
-/* ------------------------------------------------- */
-export function useCreateCustomer() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (payload: CustomerInsert) => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .insert({ ...payload, role: "customer" })
-        .select()
-        .maybeSingle();
-
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["customers"] });
-    },
-  });
-}
 
 /* ------------------------------------------------- */
 /* ✏️ UPDATE CUSTOMER                               */
@@ -148,25 +124,3 @@ export function useUpdateCustomer() {
   });
 }
 
-/* ------------------------------------------------- */
-/* 🗑️ SOFT DELETE CUSTOMER                          */
-/* ------------------------------------------------- */
-export function useDeleteCustomer() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from("profiles")
-        .update({ is_deleted: true })
-        .eq("id", id)
-        .eq("role", "customer");
-
-      if (error) throw error;
-      return id;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["customers"] });
-    },
-  });
-}

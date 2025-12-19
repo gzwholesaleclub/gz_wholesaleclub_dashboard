@@ -1,22 +1,13 @@
 // features/customers/customerColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Edit, Trash2 } from "lucide-react";
+import { Edit } from "lucide-react";
 import { CustomerForm } from "./CustomerForm";
-import { useDeleteCustomer } from "./useCustomers";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useState } from "react";
 import type { Tables } from "../../types/supabase";
 
 type Customer = Tables<"profiles">;
 
 function CustomerActions({ customer }: { customer: Customer }) {
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const deleteCustomer = useDeleteCustomer();
-
-  const handleDelete = () => {
-    deleteCustomer.mutate(customer.id);
-  };
 
   return (
     <>
@@ -26,27 +17,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
             <Edit className="h-4 w-4" />
           </Button>
         </CustomerForm>
-        <Button 
-          variant="ghost" 
-          size="sm"
-          onClick={() => setShowDeleteDialog(true)}
-          className="text-red-600 hover:text-red-700"
-          disabled={deleteCustomer.isPending}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
       </div>
-      
-      <ConfirmDialog
-        open={showDeleteDialog}
-        onOpenChange={setShowDeleteDialog}
-        title="Delete Customer"
-        description={`Are you sure you want to delete customer "${customer.membership_id}"? This action will mark the customer as deleted and can be undone.`}
-        confirmText="Delete"
-        cancelText="Cancel"
-        onConfirm={handleDelete}
-        variant="destructive"
-      />
     </>
   );
 }
@@ -55,6 +26,10 @@ export const CustomerColumns: ColumnDef<Customer>[] = [
   {
     accessorKey: "membership_id",
     header: "Membership ID",
+  },
+  {
+    accessorKey: "full_name",
+    header: "Full Name",
   },
   {
     accessorKey: "membership_status",
@@ -111,22 +86,6 @@ export const CustomerColumns: ColumnDef<Customer>[] = [
       );
     },
   },
-  // {
-  //   accessorKey: "membership_start_date",
-  //   header: "Start Date",
-  //   cell: ({ row }) => {
-  //     const date = row.original.membership_start_date;
-  //     return date ? new Date(date).toLocaleDateString() : 'N/A';
-  //   },
-  // },
-  // {
-  //   accessorKey: "membership_end_date",
-  //   header: "End Date",
-  //   cell: ({ row }) => {
-  //     const date = row.original.membership_end_date;
-  //     return date ? new Date(date).toLocaleDateString() : 'N/A';
-  //   },
-  // },
   {
     id: "actions",
     header: "Actions",

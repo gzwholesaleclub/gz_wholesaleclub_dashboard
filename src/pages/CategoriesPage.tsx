@@ -9,9 +9,8 @@ import { CategoryForm } from "@/features/category/CategoryForm";
 import { Button } from "@/components/ui/button";
 
 const CategoriesPage = () => {
-  const { data, isLoading } = useCategories();
+  const categories = useCategories();
 
-  if (isLoading) return <div>Loading...</div>;
   return (
     <>
       <SiteHeader title="Categories" />
@@ -19,8 +18,8 @@ const CategoriesPage = () => {
         <div className="@container/main flex flex-1 flex-col gap-2">
           <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
             <div className="px-4 lg:px-6">
-              <div className="flex justify-between items-center mb-4">
-                <CategoryTableToolbar />
+              <div className="flex justify-between items-start">
+                <CategoryTableToolbar onRefetch={categories.refetch} isLoading={categories.isPending} />
                 <CategoryForm>
                   <Button>Add Category</Button>
                 </CategoryForm>
@@ -28,11 +27,12 @@ const CategoriesPage = () => {
 
               <CategoryTable
                 columns={CategoryColumns}
-                data={data?.data ?? []}
+                data={categories.data?.data ?? []}
+                isLoading={categories.isPending}
               />
 
               <CategoryPagination
-                totalCount={data?.totalCount ?? 0}
+                totalCount={categories.data?.totalCount ?? 0}
                 pageSize={PAGE_SIZE}
               />
             </div>

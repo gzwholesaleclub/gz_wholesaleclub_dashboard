@@ -1,10 +1,15 @@
 // components/CustomerTableToolbar.tsx
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RefetchButton } from "@/components/ui/RefetchButton";
 import { useSearchParams } from "react-router";
 
-export function CustomerTableToolbar() {
+interface CustomerTableToolbarProps {
+  onRefetch?: () => Promise<any>;
+  isLoading?: boolean;
+}
+
+export function CustomerTableToolbar({ onRefetch, isLoading = false }: CustomerTableToolbarProps) {
   const [params, setParams] = useSearchParams();
 
   return (
@@ -48,41 +53,30 @@ export function CustomerTableToolbar() {
         </SelectContent>
       </Select>
 
-      <Button
-        variant="outline"
-        onClick={() =>
+      <Select
+        value={params.get("sort") || "full_name-asc"}
+        onValueChange={(value) => {
           setParams(prev => {
-            prev.set("sort", "membership_id-asc");
+            prev.set("sort", value);
+            prev.set("page", "1");
             return prev;
-          })
-        }
+          });
+        }}
       >
-        ID ↑
-      </Button>
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="Sort by" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="full_name-asc">Name (A-Z)</SelectItem>
+          <SelectItem value="full_name-desc">Name (Z-A)</SelectItem>
+          <SelectItem value="total_points-asc">Points (Low to High)</SelectItem>
+          <SelectItem value="total_points-desc">Points (High to Low)</SelectItem>
+        </SelectContent>
+      </Select>
 
-      <Button
-        variant="outline"
-        onClick={() =>
-          setParams(prev => {
-            prev.set("sort", "membership_id-desc");
-            return prev;
-          })
-        }
-      >
-        ID ↓
-      </Button>
-
-      <Button
-        variant="outline"
-        onClick={() =>
-          setParams(prev => {
-            prev.set("sort", "total_points-desc");
-            return prev;
-          })
-        }
-      >
-        Points ↓
-      </Button>
+      {onRefetch && (
+        <RefetchButton onRefetch={onRefetch} isLoading={isLoading} />
+      )}
     </div>
   );
 }

@@ -2,8 +2,7 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { lazy } from "react";
 import AuthLayout from "./layout/AuthLayout";
 import DashboardLayout from "./layout/DashboardLayout";
-import { ProtectedRoute } from "./features/auth/ProtectedRoute";
-import { PublicRoute } from "./features/auth/PublicRoute";
+import AdminRoute from "./features/auth/AdminRoute";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
@@ -22,7 +21,7 @@ export const router = createBrowserRouter([
   },
   {
     path: "dashboard",
-    element: <ProtectedRoute />,
+    element: <AdminRoute />,
     children: [
       {
         element: <DashboardLayout />,
@@ -68,8 +67,7 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    path: "auth",
-    element: <PublicRoute />,
+    path: "/",
     children: [
       {
         element: <AuthLayout />,
@@ -81,7 +79,7 @@ export const router = createBrowserRouter([
           {
             path: "login",
             element: <LoginPage />,
-          }
+          },
         ],
       },
     ],

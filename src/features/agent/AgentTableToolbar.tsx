@@ -1,0 +1,82 @@
+// components/AgentTableToolbar.tsx
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RefetchButton } from "@/components/ui/RefetchButton";
+import { useSearchParams } from "react-router";
+
+interface AgentTableToolbarProps {
+  onRefetch?: () => Promise<any>;
+  isLoading?: boolean;
+}
+
+export function AgentTableToolbar({ onRefetch, isLoading = false }: AgentTableToolbarProps) {
+  const [params, setParams] = useSearchParams();
+
+  return (
+    <div className="flex items-center gap-2 mb-4">
+      <Input
+        placeholder="Search agents by agent ID..."
+        defaultValue={params.get("search") ?? ""}
+        onChange={(e) => {
+          setParams(prev => {
+            prev.set("search", e.target.value);
+            prev.set("page", "1");
+            return prev;
+          });
+        }}
+        className="max-w-sm flex-1"
+      />
+
+      <Select
+        value={params.get("status") || "all"}
+        onValueChange={(value) => {
+          setParams(prev => {
+            if (value === "all") {
+              prev.delete("status");
+            } else {
+              prev.set("status", value);
+            }
+            prev.set("page", "1");
+            return prev;
+          });
+        }}
+      >
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="All Status" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All Status</SelectItem>
+          <SelectItem value="pending_payment">Pending Payment</SelectItem>
+          <SelectItem value="active">Active</SelectItem>
+          <SelectItem value="expired">Expired</SelectItem>
+          <SelectItem value="cancelled">Cancelled</SelectItem>
+        </SelectContent>
+      </Select>
+
+      <Select
+        value={params.get("sort") || "full_name-asc"}
+        onValueChange={(value) => {
+          setParams(prev => {
+            prev.set("sort", value);
+            prev.set("page", "1");
+            return prev;
+          });
+        }}
+      >
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="Sort by" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="full_name-asc">Name (A-Z)</SelectItem>
+          <SelectItem value="full_name-desc">Name (Z-A)</SelectItem>
+          <SelectItem value="total_points-asc">Points (Low to High)</SelectItem>
+          <SelectItem value="total_points-desc">Points (High to Low)</SelectItem>
+        </SelectContent>
+      </Select>
+
+      {onRefetch && (
+        <RefetchButton onRefetch={onRefetch} isLoading={isLoading} />
+      )}
+    </div>
+  );
+}

@@ -9,9 +9,8 @@ import { ProductForm } from "@/features/product/ProductForm";
 import { Button } from "@/components/ui/button";
 
 const ProductsPage = () => {
-    const { data, isLoading } = useProducts();
+    const products = useProducts();
 
-  if (isLoading) return <div>Loading...</div>;
   return (
     <>
       <SiteHeader title="Products" />
@@ -19,8 +18,8 @@ const ProductsPage = () => {
         <div className="@container/main flex flex-1 flex-col gap-2">
           <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
             <div className="px-4 lg:px-6">
-                <div className="flex justify-between items-center mb-4">
-                    <ProductTableToolbar />
+                <div className="flex justify-between items-start">
+                    <ProductTableToolbar onRefetch={products.refetch} isLoading={products.isPending} />
                     <ProductForm>
                         <Button>Add Product</Button>
                     </ProductForm>
@@ -28,11 +27,12 @@ const ProductsPage = () => {
 
                 <ProductTable
                   columns={ProductColumns}
-                  data={data?.data ?? []}
+                  data={products.data?.data ?? []}
+                  loading={products.isLoading}
                 />
 
                 <ProductPagination
-                  totalCount={data?.totalCount ?? 0}
+                  totalCount={products.data?.totalCount ?? 0}
                   pageSize={PAGE_SIZE}
                 />
             </div>

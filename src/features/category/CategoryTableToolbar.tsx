@@ -1,9 +1,15 @@
 // components/CategoryTableToolbar.tsx
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RefetchButton } from "@/components/ui/RefetchButton";
 import { useSearchParams } from "react-router";
 
-export function CategoryTableToolbar() {
+interface CategoryTableToolbarProps {
+  onRefetch?: () => Promise<any>;
+  isLoading?: boolean;
+}
+
+export function CategoryTableToolbar({ onRefetch, isLoading = false }: CategoryTableToolbarProps) {
   const [params, setParams] = useSearchParams();
 
   return (
@@ -21,29 +27,28 @@ export function CategoryTableToolbar() {
         className="max-w-sm flex-1"
       />
 
-      <Button
-        variant="outline"
-        onClick={() =>
+      <Select
+        value={params.get("sort") || "name_en-asc"}
+        onValueChange={(value) => {
           setParams((prev) => {
-            prev.set("sort", "name_en-asc");
+            prev.set("sort", value);
+            prev.set("page", "1");
             return prev;
-          })
-        }
+          });
+        }}
       >
-        Name ↑
-      </Button>
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="Sort by" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="name_en-asc">Name (A-Z)</SelectItem>
+          <SelectItem value="name_en-desc">Name (Z-A)</SelectItem>
+        </SelectContent>
+      </Select>
 
-      <Button
-        variant="outline"
-        onClick={() =>
-          setParams((prev) => {
-            prev.set("sort", "name_en-desc");
-            return prev;
-          })
-        }
-      >
-        Name ↓
-      </Button>
+      {onRefetch && (
+        <RefetchButton onRefetch={onRefetch} isLoading={isLoading} />
+      )}
     </div>
   );
 }

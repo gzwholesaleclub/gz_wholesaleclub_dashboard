@@ -58,9 +58,19 @@ CREATE POLICY "Admins can update images"
 -- IS 'Returns true if the current authenticated user has admin role.';
 
 
--- ============================================
--- Seed Categories (UUID)
--- ============================================
+
+
+
+
+
+
+
+
+BEGIN;
+
+-- =========================================================
+-- 1. CATEGORIES (INITIAL DATA)
+-- =========================================================
 
 insert into public.categories (name_en, name_fr)
 values
@@ -68,43 +78,270 @@ values
   ('Beverages', 'Boissons'),
   ('Household Essentials', 'Articles ménagers'),
   ('Personal Care', 'Soins personnels'),
-  ( 'Snacks', 'Collations')
-on conflict (id) do nothing;
+  ('Snacks', 'Collations');
 
+-- =========================================================
+-- 2. PRODUCTS (LINKED VIA CATEGORY NAME)
+-- =========================================================
 
+-- =====================
+-- Groceries
+-- =====================
 
--- ============================================
--- Seed Products (UUID category_id)
--- ============================================
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/rice.avif',
+  'Basmati Rice 5kg',
+  'Riz Basmati 5kg',
+  'India Gate',
+  28.50,
+  10,
+  100
+from public.categories c
+where c.name_en = 'Groceries';
 
--- insert into public.products (
---   id,
---   category_id,
---   image_url,
---   name_en,
---   name_fr,
---   brand,
---   price,
---   points_earned,
---   stock_quantity
--- )
--- values
---   -- Groceries
---   (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', 'http://127.0.0.1:54321/storage/v1/object/public/images/rice.avif', 'Basmati Rice 5kg', 'Riz Basmati 5kg', 'India Gate', 28.50, 10, 100),
---   (gen_random_uuid(), '11111111-1111-1111-1111-111111111111', 'http://127.0.0.1:54321/storage/v1/object/public/images/flour.avif', 'Wheat Flour 10kg', 'Farine de blé 10kg', 'Aashirvaad', 12.00, 5, 80),
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/flour.avif',
+  'Wheat Flour 10kg',
+  'Farine de blé 10kg',
+  'Aashirvaad',
+  12.00,
+  5,
+  80
+from public.categories c
+where c.name_en = 'Groceries';
 
---   -- Beverages
---   (gen_random_uuid(), '22222222-2222-2222-2222-222222222222', 'http://127.0.0.1:54321/storage/v1/object/public/images/cola.avif', 'Cola Soft Drink 2L', 'Boisson Cola 2L', 'Coca-Cola', 2.50, 1, 200),
---   (gen_random_uuid(), '22222222-2222-2222-2222-222222222222', 'http://127.0.0.1:54321/storage/v1/object/public/images/juice.avif', 'Orange Juice 1L', 'Jus d’orange 1L', 'Tropicana', 3.20, 2, 150),
+-- =====================
+-- Beverages
+-- =====================
 
---   -- Household Essentials
---   (gen_random_uuid(), '33333333-3333-3333-3333-333333333333', 'http://127.0.0.1:54321/storage/v1/object/public/images/dishwash.avif', 'Dishwash Liquid 500ml', 'Liquide vaisselle 500ml', 'Vim', 1.80, 1, 120),
---   (gen_random_uuid(), '33333333-3333-3333-3333-333333333333', 'http://127.0.0.1:54321/storage/v1/object/public/images/floorcleaner.avif', 'Floor Cleaner 1L', 'Nettoyant sol 1L', 'Lizol', 2.90, 2, 90),
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/cola.avif',
+  'Cola Soft Drink 2L',
+  'Boisson Cola 2L',
+  'Coca-Cola',
+  2.50,
+  1,
+  200
+from public.categories c
+where c.name_en = 'Beverages';
 
---   -- Personal Care
---   (gen_random_uuid(), '44444444-4444-4444-4444-444444444444', 'http://127.0.0.1:54321/storage/v1/object/public/images/shampoo.avif', 'Anti-Dandruff Shampoo', 'Shampooing antipelliculaire', 'Head & Shoulders', 4.50, 3, 70),
---   (gen_random_uuid(), '44444444-4444-4444-4444-444444444444', 'http://127.0.0.1:54321/storage/v1/object/public/images/soap.avif', 'Bath Soap Pack of 4', 'Savon de bain (lot de 4)', 'Dove', 3.00, 2, 110),
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/juice.avif',
+  'Orange Juice 1L',
+  'Jus d’orange 1L',
+  'Tropicana',
+  3.20,
+  2,
+  150
+from public.categories c
+where c.name_en = 'Beverages';
 
---   -- Snacks
---   (gen_random_uuid(), '55555555-5555-5555-5555-555555555555', 'http://127.0.0.1:54321/storage/v1/object/public/images/chips.avif', 'Potato Chips 150g', 'Chips de pommes de terre 150g', 'Lays', 1.50, 1, 300),
---   (gen_random_uuid(), '55555555-5555-5555-5555-555555555555', 'http://127.0.0.1:54321/storage/v1/object/public/images/biscut.avif', 'Butter Biscuits 200g', 'Biscuits au beurre 200g', 'Britannia', 1.20, 1, 250);
+-- =====================
+-- Household Essentials
+-- =====================
+
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/dishwash.avif',
+  'Dishwash Liquid 500ml',
+  'Liquide vaisselle 500ml',
+  'Vim',
+  1.80,
+  1,
+  120
+from public.categories c
+where c.name_en = 'Household Essentials';
+
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/floorcleaner.avif',
+  'Floor Cleaner 1L',
+  'Nettoyant sol 1L',
+  'Lizol',
+  2.90,
+  2,
+  90
+from public.categories c
+where c.name_en = 'Household Essentials';
+
+-- =====================
+-- Personal Care
+-- =====================
+
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/shampoo.avif',
+  'Anti-Dandruff Shampoo',
+  'Shampooing antipelliculaire',
+  'Head & Shoulders',
+  4.50,
+  3,
+  70
+from public.categories c
+where c.name_en = 'Personal Care';
+
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/soap.avif',
+  'Bath Soap Pack of 4',
+  'Savon de bain (lot de 4)',
+  'Dove',
+  3.00,
+  2,
+  110
+from public.categories c
+where c.name_en = 'Personal Care';
+
+-- =====================
+-- Snacks
+-- =====================
+
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/chips.avif',
+  'Potato Chips 150g',
+  'Chips de pommes de terre 150g',
+  'Lays',
+  1.50,
+  1,
+  300
+from public.categories c
+where c.name_en = 'Snacks';
+
+insert into public.products (
+  id,
+  category_id,
+  image_url,
+  name_en,
+  name_fr,
+  brand,
+  price,
+  points_earned,
+  stock_quantity
+)
+select
+  gen_random_uuid(),
+  c.id,
+  'https://zudduouleeuqsoawbzmv.supabase.co/storage/v1/object/public/images/product/biscut.avif',
+  'Butter Biscuits 200g',
+  'Biscuits au beurre 200g',
+  'Britannia',
+  1.20,
+  1,
+  250
+from public.categories c
+where c.name_en = 'Snacks';
+
+COMMIT;

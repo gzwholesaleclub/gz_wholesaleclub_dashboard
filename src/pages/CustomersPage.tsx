@@ -4,15 +4,11 @@ import { CustomerTable } from "@/features/customer/CustomerTable";
 import { CustomerColumns } from "@/features/customer/CustomerColumns";
 import { CustomerPagination } from "@/features/customer/CustomerPagination";
 import { CustomerTableToolbar } from "@/features/customer/CustomerTableToolbar";
-import { CustomerForm } from "@/features/customer/CustomerForm";
-import { Button } from "@/components/ui/button";
 import { PAGE_SIZE } from "@/utils/constants";
 
 const CustomersPage = () => {
-  const { data, isLoading } = useCustomers();
+  const customers = useCustomers();
 
-  if (isLoading) return <div>Loading...</div>;
-  
   return (
     <>
       <SiteHeader title="Customers" />
@@ -20,20 +16,18 @@ const CustomersPage = () => {
         <div className="@container/main flex flex-1 flex-col gap-2">
           <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6">
             <div className="px-4 lg:px-6">
-              <div className="flex justify-between items-center mb-4">
-                <CustomerTableToolbar />
-                <CustomerForm>
-                  <Button>Add Customer</Button>
-                </CustomerForm>
+              <div className="flex justify-between items-start">
+                <CustomerTableToolbar onRefetch={customers.refetch} isLoading={customers.isPending} />
               </div>
 
               <CustomerTable
                 columns={CustomerColumns}
-                data={data?.data ?? []}
+                data={customers.data?.data ?? []}
+                isLoading={customers.isPending}
               />
 
               <CustomerPagination
-                totalCount={data?.totalCount ?? 0}
+                totalCount={customers.data?.totalCount ?? 0}
                 pageSize={PAGE_SIZE}
               />
             </div>

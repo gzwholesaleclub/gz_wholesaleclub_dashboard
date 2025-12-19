@@ -17,8 +17,9 @@ import {
   FieldError,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useLogin } from "@/features/auth/useAuth"
-import { Label } from "@radix-ui/react-label"
+import { useAdminLogin } from "@/features/auth/useAuth"
+import { useNavigate } from "react-router"
+import { toast } from "sonner"
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -31,7 +32,8 @@ export function LoginForm({
   className,
   ...props
 }: React.ComponentProps<"div">) {
-  const loginMutation = useLogin()
+  const loginMutation = useAdminLogin()
+  const navigate = useNavigate()
   
   const {
     register,
@@ -42,7 +44,14 @@ export function LoginForm({
   })
 
   const onSubmit = async (data: LoginFormData) => {
-    loginMutation.mutate(data)
+    loginMutation.mutate(data,{
+      onSuccess: () => {
+        navigate("/dashboard/home")
+      },
+      onError: (error) => {
+        toast.error(error.message)
+      }
+    })
   }
 
   return (
@@ -87,7 +96,6 @@ export function LoginForm({
                 <Button type="submit" disabled={loginMutation.isPending} className="w-full">
                   {loginMutation.isPending ? "Logging in..." : "Login"}
                 </Button>
-                {loginMutation.error && <FieldError>{loginMutation.error.message}</FieldError>}
               </Field>
             </FieldGroup>
           </form>

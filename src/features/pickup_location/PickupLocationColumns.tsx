@@ -1,0 +1,92 @@
+// features/pickup_location/PickupLocationColumns.tsx
+import { type ColumnDef } from "@tanstack/react-table";
+import { Button } from "@/components/ui/button";
+import { Edit, Trash2 } from "lucide-react";
+import { PickupLocationForm } from "./PickupLocationForm";
+import { useDeletePickupLocation } from "./usePickupLocations";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useState } from "react";
+import type { Tables } from "../../types/supabase";
+
+type PickupLocation = Tables<"pickup_locations">;
+
+function PickupLocationActions({ pickupLocation }: { pickupLocation: PickupLocation }) {
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const deletePickupLocation = useDeletePickupLocation();
+
+  const handleDelete = () => {
+    deletePickupLocation.mutate(pickupLocation.id);
+  };
+
+  return (
+    <>
+      <div className="flex items-center space-x-2">
+        <PickupLocationForm id={pickupLocation.id}>
+          <Button variant="ghost" size="sm">
+            <Edit className="h-4 w-4" />
+          </Button>
+        </PickupLocationForm>
+        <Button 
+          variant="ghost" 
+          size="sm"
+          onClick={() => setShowDeleteDialog(true)}
+          className="text-red-600 hover:text-red-700"
+          disabled={deletePickupLocation.isPending}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      </div>
+      
+      <ConfirmDialog
+        open={showDeleteDialog}
+        onOpenChange={setShowDeleteDialog}
+        title="Delete Pickup Location"
+        description={`Are you sure you want to delete "${pickupLocation.name}"? This action will mark the pickup location as deleted and can be undone.`}
+        confirmText="Delete"
+        cancelText="Cancel"
+        onConfirm={handleDelete}
+        variant="destructive"
+      />
+    </>
+  );
+}
+
+export const PickupLocationColumns: ColumnDef<PickupLocation>[] = [
+  {
+    accessorKey: "name",
+    header: "Name",
+  },
+  {
+    accessorKey: "address",
+    header: "Address",
+  },
+  {
+    accessorKey: "agent_user_id",
+    header: "Assigned Agent",
+    cell: ({ row }) => {
+      const agentId = row.original.agent_user_id;
+      return (
+        <span className="text-sm text-gray-600">
+          {agentId ? `Agent ${agentId.slice(0, 8)}...` : 'Unassigned'}
+        </span>
+      );
+    },
+  },
+  {
+    accessorKey: "created_at",
+    header: "Created At",
+    cell: ({ row }) => {
+      const date = row.original.created_at;
+      return date ? new Date(date).toLocaleDateString() : 'N/A';
+    },
+  },
+  {
+    id: "actions",
+    header: "Actions",
+    cell: ({ row }) => {
+      const pickupLocation = row.original;
+      
+      return <PickupLocationActions pickupLocation={pickupLocation} />;
+    },
+  },
+];
