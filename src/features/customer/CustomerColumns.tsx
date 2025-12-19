@@ -1,9 +1,10 @@
 // features/customers/customerColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Edit } from "lucide-react";
+import { Edit, Eye } from "lucide-react";
 import { CustomerForm } from "./CustomerForm";
 import type { Tables } from "../../types/supabase";
+import { Link } from "react-router";
 
 type Customer = Tables<"profiles">;
 
@@ -17,6 +18,12 @@ function CustomerActions({ customer }: { customer: Customer }) {
             <Edit className="h-4 w-4" />
           </Button>
         </CustomerForm>
+        
+        <Button variant="ghost" size="sm" asChild>
+          <Link to={`/dashboard/customers/${customer.id}`}>
+            <Eye className="h-4 w-4" />
+          </Link>
+        </Button>
       </div>
     </>
   );
@@ -26,6 +33,11 @@ export const CustomerColumns: ColumnDef<Customer>[] = [
   {
     accessorKey: "membership_id",
     header: "Membership ID",
+    cell: ({ row }) => (
+      <span className="font-semibold">
+        {row.original.membership_id}
+      </span>
+    ),
   },
   {
     accessorKey: "full_name",
@@ -59,7 +71,13 @@ export const CustomerColumns: ColumnDef<Customer>[] = [
     cell: ({ row }) => {
       const type = row.original.membership_type;
       return (
-        <span className="capitalize">
+        <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+          type === 'none' ? 'bg-gray-100 text-gray-800' :
+          type === 'regular' ? 'bg-blue-100 text-blue-800' :
+          type === 'silver_prepay' ? 'bg-purple-100 text-purple-800' :
+          type === 'gold_prepay' ? 'bg-yellow-100 text-yellow-800' :
+          'bg-gray-100 text-gray-800'
+        }`}>
           {type === 'none' ? 'None' :
            type === 'regular' ? 'Regular' :
            type === 'silver_prepay' ? 'Silver Prepay' :
@@ -72,7 +90,11 @@ export const CustomerColumns: ColumnDef<Customer>[] = [
   {
     accessorKey: "total_points",
     header: "Points",
-    cell: ({ row }) => row.original.total_points || 0,
+    cell: ({ row }) => (
+      <span className="font-semibold">
+        {row.original.total_points || 0}
+      </span>
+    ),
   },
   {
     accessorKey: "preferred_language",

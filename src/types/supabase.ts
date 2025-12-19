@@ -7,30 +7,10 @@ export type Json =
   | Json[]
 
 export type Database = {
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.1"
   }
   public: {
     Tables: {
@@ -396,7 +376,15 @@ export type Database = {
           is_deleted?: boolean | null
           name?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "pickup_locations_agent_user_id_fkey1"
+            columns: ["agent_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       point_transactions: {
         Row: {
@@ -600,6 +588,8 @@ export type Database = {
         Row: {
           assigned_location_id: string | null
           created_at: string | null
+          email: string | null
+          full_name: string | null
           id: string
           is_deleted: boolean | null
           membership_end_date: string | null
@@ -619,6 +609,8 @@ export type Database = {
         Insert: {
           assigned_location_id?: string | null
           created_at?: string | null
+          email?: string | null
+          full_name?: string | null
           id: string
           is_deleted?: boolean | null
           membership_end_date?: string | null
@@ -640,6 +632,8 @@ export type Database = {
         Update: {
           assigned_location_id?: string | null
           created_at?: string | null
+          email?: string | null
+          full_name?: string | null
           id?: string
           is_deleted?: boolean | null
           membership_end_date?: string | null
@@ -910,9 +904,6 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {
       alternative_request_status: ["pending", "resolved"],
@@ -947,4 +938,3 @@ export const Constants = {
     },
   },
 } as const
-

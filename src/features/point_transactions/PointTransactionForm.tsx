@@ -41,7 +41,7 @@ export function PointTransactionForm({ id, children }: PointTransactionFormProps
   const [open, setOpen] = useState(false);
   const createPointTransaction = useCreatePointTransaction();
   const updatePointTransaction = useUpdatePointTransaction();
-  const { data: pointTransaction } = usePointTransaction(id);
+  const { data: pointTransaction } = usePointTransaction(id, { enabled: !!id && open });
 
   const form = useForm<PointTransactionFormData>({
     resolver: zodResolver(pointTransactionFormSchema),

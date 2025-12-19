@@ -1,7 +1,7 @@
 // components/PickupLocationTableToolbar.tsx
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { RefetchButton } from "@/components/ui/RefetchButton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useSearchParams } from "react-router";
 
 interface PickupLocationTableToolbarProps {
@@ -27,53 +27,26 @@ export function PickupLocationTableToolbar({ onRefetch, isLoading = false }: Pic
         className="max-w-sm flex-1"
       />
 
-      <Button
-        variant="outline"
-        onClick={() =>
-          setParams(prev => {
-            prev.set("sort", "name-asc");
+      <Select
+        value={params.get("sort") || "name-asc"}
+        onValueChange={(value) => {
+          setParams((prev) => {
+            prev.set("sort", value);
+            prev.set("page", "1");
             return prev;
-          })
-        }
+          });
+        }}
       >
-        Name ↑
-      </Button>
-
-      <Button
-        variant="outline"
-        onClick={() =>
-          setParams(prev => {
-            prev.set("sort", "name-desc");
-            return prev;
-          })
-        }
-      >
-        Name ↓
-      </Button>
-
-      <Button
-        variant="outline"
-        onClick={() =>
-          setParams(prev => {
-            prev.set("sort", "created_at-asc");
-            return prev;
-          })
-        }
-      >
-        Created ↑
-      </Button>
-
-      <Button
-        variant="outline"
-        onClick={() =>
-          setParams(prev => {
-            prev.set("sort", "created_at-desc");
-            return prev;
-          })
-        }
-      >
-        Created ↓
-      </Button>
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="Sort by" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="name-asc">Name (A-Z)</SelectItem>
+          <SelectItem value="name-desc">Name (Z-A)</SelectItem>
+          <SelectItem value="created_at-asc">Created (Oldest)</SelectItem>
+          <SelectItem value="created_at-desc">Created (Newest)</SelectItem>
+        </SelectContent>
+      </Select>
 
       {onRefetch && (
         <RefetchButton onRefetch={onRefetch} isLoading={isLoading} />

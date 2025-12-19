@@ -67,12 +67,17 @@ export const ProductColumns: ColumnDef<Product>[] = [
     },
   },
   {
-    accessorKey: "name_en",
-    header: "Name (EN)",
-  },
-   {
-    accessorKey: "name_fr",
-    header: "Name (FR)",
+    id: "name",
+    header: "Name",
+    cell: ({ row }) => {
+      const product = row.original;
+      return (
+        <div>
+          <div className="font-medium">{product.name_en}</div>
+          <div className="text-sm text-gray-500">{product.name_fr}</div>
+        </div>
+      );
+    },
   },
   {
     accessorKey: "categories.name_en",

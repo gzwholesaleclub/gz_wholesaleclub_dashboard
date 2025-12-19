@@ -54,6 +54,32 @@ export function CustomerTableToolbar({ onRefetch, isLoading = false }: CustomerT
       </Select>
 
       <Select
+        value={params.get("type") || "all"}
+        onValueChange={(value) => {
+          setParams(prev => {
+            if (value === "all") {
+              prev.delete("type");
+            } else {
+              prev.set("type", value);
+            }
+            prev.set("page", "1");
+            return prev;
+          });
+        }}
+      >
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="All Types" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All Types</SelectItem>
+          <SelectItem value="none">None</SelectItem>
+          <SelectItem value="regular">Regular</SelectItem>
+          <SelectItem value="silver_prepay">Silver Prepay</SelectItem>
+          <SelectItem value="gold_prepay">Gold Prepay</SelectItem>
+        </SelectContent>
+      </Select>
+
+      <Select
         value={params.get("sort") || "full_name-asc"}
         onValueChange={(value) => {
           setParams(prev => {

@@ -3,7 +3,6 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -20,16 +19,13 @@ import {
 } from "@/components/ui/dialog";
 import { useUpdateAgent, useAgent } from "./useAgents";
 import { FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { useAllPickupLocations } from "../pickup_location/usePickupLocations";
 
 
 const agentFormSchema = z.object({
-  membership_status: z.enum(["pending_payment", "active", "expired", "cancelled"]).optional().nullable(),
-  membership_type: z.enum(["none", "regular", "silver_prepay", "gold_prepay"]).optional().nullable(),
-  total_points: z
-    .number()
-    .min(0, "Points must be at least 0")
-    .nullable()
-    .optional(),
+  full_name: z.string().optional().nullable(),
+  assigned_location_id: z.string().optional().nullable(),
   preferred_language: z.enum(["en", "fr"]).optional().nullable(),
 });
 
@@ -44,11 +40,9 @@ export function AgentForm({ id, children }: AgentFormProps) {
   const [open, setOpen] = useState(false);
   const updateAgent = useUpdateAgent();
   const { data: agent } = useAgent(id, { enabled: !!id && open });
+  const { data: locations } = useAllPickupLocations();
 
   const defaultValues = {
-    membership_status: "active" as const,
-    membership_type: "none" as const,
-    total_points: 0,
     preferred_language: "en" as const,
   };
 
@@ -81,9 +75,8 @@ export function AgentForm({ id, children }: AgentFormProps) {
   useEffect(() => {
     if (agent) {
       form.reset({
-        membership_status: agent.membership_status || null,
-        membership_type: agent.membership_type || null,
-        total_points: agent.total_points || 0,
+        full_name: agent.full_name || null,
+        assigned_location_id: agent.assigned_location_id || null,
         preferred_language: agent.preferred_language || null,
       });
     }
@@ -97,62 +90,45 @@ export function AgentForm({ id, children }: AgentFormProps) {
           <DialogTitle>Edit Agent</DialogTitle>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-
+          
           <div>
-            <FieldLabel htmlFor="membership_status">Membership Status</FieldLabel>
-            <Select
-              value={form.watch("membership_status") || ""}
-              onValueChange={(value) =>
-                form.setValue("membership_status", value as any)
-              }
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="pending_payment">Pending Payment</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="expired">Expired</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div>
-            <FieldLabel htmlFor="membership_type">Agent Type</FieldLabel>
-            <Select
-              value={form.watch("membership_type") || ""}
-              onValueChange={(value) =>
-                form.setValue("membership_type", value as any)
-              }
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">None</SelectItem>
-                <SelectItem value="regular">Regular</SelectItem>
-                <SelectItem value="silver_prepay">Silver Prepay</SelectItem>
-                <SelectItem value="gold_prepay">Gold Prepay</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div>
-            <FieldLabel htmlFor="total_points">Points</FieldLabel>
+            <FieldLabel htmlFor="full_name">Full Name</FieldLabel>
             <Input
-              type="number"
-              {...form.register("total_points", { valueAsNumber: true })}
-              placeholder="Enter points"
-              disabled={form.formState.isSubmitting}
+              id="full_name"
+              {...form.register("full_name")}
+              placeholder="Enter full name"
             />
-            {form.formState.errors.total_points && (
-              <p className="text-sm text-red-600">
-                {form.formState.errors.total_points.message}
-              </p>
-            )}
           </div>
-
+          
+        <div>
+              <FieldLabel htmlFor="assigned_location_id">Assigned Location</FieldLabel>
+              <Select
+                value={form.watch("assigned_location_id")?.toString() || ""}
+                onValueChange={(value) =>
+                  form.setValue("assigned_location_id", value)
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select a location" />
+                </SelectTrigger>
+                <SelectContent>
+                  {locations?.map((location) => (
+                    <SelectItem
+                      key={location.id}
+                      value={location.id.toString()}
+                    >
+                      {location.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {form.formState.errors.assigned_location_id && (
+                <p className="text-sm text-red-600 mt-1">
+                  {form.formState.errors.assigned_location_id.message}
+                </p>
+              )}
+            </div>
+          
           <div>
             <FieldLabel htmlFor="preferred_language">Preferred Language</FieldLabel>
             <Select

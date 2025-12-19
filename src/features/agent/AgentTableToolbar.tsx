@@ -28,32 +28,6 @@ export function AgentTableToolbar({ onRefetch, isLoading = false }: AgentTableTo
       />
 
       <Select
-        value={params.get("status") || "all"}
-        onValueChange={(value) => {
-          setParams(prev => {
-            if (value === "all") {
-              prev.delete("status");
-            } else {
-              prev.set("status", value);
-            }
-            prev.set("page", "1");
-            return prev;
-          });
-        }}
-      >
-        <SelectTrigger className="w-[180px]">
-          <SelectValue placeholder="All Status" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">All Status</SelectItem>
-          <SelectItem value="pending_payment">Pending Payment</SelectItem>
-          <SelectItem value="active">Active</SelectItem>
-          <SelectItem value="expired">Expired</SelectItem>
-          <SelectItem value="cancelled">Cancelled</SelectItem>
-        </SelectContent>
-      </Select>
-
-      <Select
         value={params.get("sort") || "full_name-asc"}
         onValueChange={(value) => {
           setParams(prev => {
@@ -69,8 +43,6 @@ export function AgentTableToolbar({ onRefetch, isLoading = false }: AgentTableTo
         <SelectContent>
           <SelectItem value="full_name-asc">Name (A-Z)</SelectItem>
           <SelectItem value="full_name-desc">Name (Z-A)</SelectItem>
-          <SelectItem value="total_points-asc">Points (Low to High)</SelectItem>
-          <SelectItem value="total_points-desc">Points (High to Low)</SelectItem>
         </SelectContent>
       </Select>
 

@@ -9,6 +9,12 @@ import { useState } from "react";
 import type { Tables } from "../../types/supabase";
 
 type PickupLocation = Tables<"pickup_locations">;
+type PickupLocationWithProfile = PickupLocation & {
+  profiles?: {
+    id: string;
+    full_name: string | null;
+  } | null;
+};
 
 function PickupLocationActions({ pickupLocation }: { pickupLocation: PickupLocation }) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -51,7 +57,7 @@ function PickupLocationActions({ pickupLocation }: { pickupLocation: PickupLocat
   );
 }
 
-export const PickupLocationColumns: ColumnDef<PickupLocation>[] = [
+export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
   {
     accessorKey: "name",
     header: "Name",
@@ -64,10 +70,10 @@ export const PickupLocationColumns: ColumnDef<PickupLocation>[] = [
     accessorKey: "agent_user_id",
     header: "Assigned Agent",
     cell: ({ row }) => {
-      const agentId = row.original.agent_user_id;
+      const agent = row.original.profiles;
       return (
         <span className="text-sm text-gray-600">
-          {agentId ? `Agent ${agentId.slice(0, 8)}...` : 'Unassigned'}
+          {agent?.full_name || 'Unassigned'}
         </span>
       );
     },

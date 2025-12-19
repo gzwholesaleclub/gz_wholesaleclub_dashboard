@@ -84,7 +84,7 @@ export function useAllCategories(){
 /* ------------------------------------------------- */
 /* 🟦 FETCH SINGLE CATEGORY                         */
 /* ------------------------------------------------- */
-export function useCategory(id?: string | number) {
+export function useCategory(id?: string | number, options?: object) {
   return useQuery({
     queryKey: ["category", id],
     queryFn: async (): Promise<Category | null> => {
@@ -100,6 +100,7 @@ export function useCategory(id?: string | number) {
       return data;
     },
     enabled: !!id,
+    ...options,
   });
 }
 

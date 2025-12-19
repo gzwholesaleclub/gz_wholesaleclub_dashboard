@@ -1,9 +1,19 @@
-import { Outlet } from "react-router";
+import { Outlet, Navigate } from "react-router";
+import { useAuth } from "@/features/auth/AuthProvider";
 
 const AuthLayout = () => {
-  return <div>
-    <Outlet />
-  </div>;
+  const { session } = useAuth();
+
+  // Redirect logged-in users away from auth pages
+  if (session) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return (
+    <div>
+      <Outlet />
+    </div>
+  );
 };
 
 export default AuthLayout;

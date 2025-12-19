@@ -12,7 +12,9 @@ import type {
 /* ------------------------------------------------- */
 /* 🧠 TYPES (FROM SUPABASE GENERATED TYPES)          */
 /* ------------------------------------------------- */
-type Agent = Tables<"profiles">;
+type Agent = Tables<"profiles"> & {
+  pickup_locations: Tables<"pickup_locations"> | null;
+};
 type AgentUpdate = TablesUpdate<"profiles">;
 
 /* ------------------------------------------------- */
@@ -30,24 +32,24 @@ export function useAgents() {
     queryFn: async (): Promise<{ data: Agent[]; totalCount: number }> => {
       let query = supabase
         .from("profiles")
-        .select("*,pickup_locations(*)", { count: "exact" })
+        .select("*,pickup_locations!assigned_location_id(*)", { count: "exact" })
         .eq("role", "agent")
         .eq("is_deleted", false);
 
       // 🔍 Search
       if (search) {
-        query = query.ilike("membership_id", `%${search}%`);
+        query = query.ilike("full_name", `%${search}%`);
       }
 
-      // 🔃 Sort (example: membership_id-asc)
+      // 🔃 Sort (example: full_name-asc)
       if (sort) {
         const [field, direction] = sort.split("-");
         query = query.order(field, {
           ascending: direction === "asc",
         });
       } else {
-        // Default sort by membership_id ascending
-        query = query.order("membership_id", { ascending: true });
+        // Default sort by full_name ascending
+        query = query.order("full_name", { ascending: true });
       }
 
       // 📄 Pagination
@@ -123,3 +125,52 @@ export function useUpdateAgent() {
     },
   });
 }
+
+// 🟨 FETCH ALL AGENTS
+export function useAllAgents(){
+  return useQuery({
+    queryKey:["all-agents"],
+    queryFn:async():Promise<Agent[]>=>{
+      const {data,error}=await supabase.from("profiles").select("*").eq("role","agent");
+      if(error) throw error;
+      return data;
+    },
+    placeholderData:(previousData)=>previousData,
+  })
+}
+
+/* ------------------------------------------------- */
+/* ➕ CREATE AGENT (CALLS SUPABASE FUNCTION)       */
+/* ------------------------------------------------- */
+export function useCreateAgent() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (agentData: {
+      email: string;
+      password: string;
+      location_id: string;
+    }) => {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      
+      if (sessionError) throw sessionError;
+      if (!session) throw new Error("No active session");
+
+      const { data, error } = await supabase.functions.invoke('create-agent', {
+        body: agentData,
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+      });
+
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["agents"] });
+      queryClient.invalidateQueries({ queryKey: ["all-agents"] });
+    },
+  });
+}
+
+

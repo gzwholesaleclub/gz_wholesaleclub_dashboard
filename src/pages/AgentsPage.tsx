@@ -4,6 +4,8 @@ import { AgentTable } from "@/features/agent/AgentTable";
 import { AgentColumns } from "@/features/agent/AgentColumns";
 import { AgentPagination } from "@/features/agent/AgentPagination";
 import { AgentTableToolbar } from "@/features/agent/AgentTableToolbar";
+import { CreateAgentForm } from "@/features/agent/CreateAgentForm";
+import { Button } from "@/components/ui/button";
 import { PAGE_SIZE } from "@/utils/constants";
 
 const AgentsPage = () => {
@@ -18,6 +20,11 @@ const AgentsPage = () => {
             <div className="px-4 lg:px-6">
               <div className="flex justify-between items-start">
                 <AgentTableToolbar onRefetch={agents.refetch} isLoading={agents.isPending} />
+                <CreateAgentForm>
+                  <Button>
+                    Create Agent
+                  </Button>
+                </CreateAgentForm>
               </div>
 
               <AgentTable

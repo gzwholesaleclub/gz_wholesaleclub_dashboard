@@ -32,7 +32,7 @@ export function usePickupLocations() {
     queryFn: async (): Promise<{ data: PickupLocation[]; totalCount: number }> => {
       let query = supabase
         .from("pickup_locations")
-        .select("*", { count: "exact" })
+        .select("*,profiles!agent_user_id(id, full_name)", { count: "exact" })
         .eq("is_deleted", false);
 
       // 🔍 Search
@@ -169,4 +169,17 @@ export function useDeletePickupLocation() {
       queryClient.invalidateQueries({ queryKey: ["pickup_locations"] });
     },
   });
+}
+
+// 🟨 FETCH ALL PICKUP LOCATIONS
+export function useAllPickupLocations(){
+  return useQuery({
+    queryKey:["all-pickup-locations"],
+    queryFn:async():Promise<PickupLocation[]>=>{
+      const {data,error}=await supabase.from("pickup_locations").select("*").eq("is_deleted",false);
+      if(error) throw error;
+      return data;
+    },
+    placeholderData:(previousData)=>previousData,
+  })
 }

@@ -7,6 +7,7 @@ import {
   IconReceipt,
   IconUsers,
   IconShoppingCart,
+  IconBell,
 } from "@tabler/icons-react"
 
 import { NavMain } from "@/components/nav-main"
@@ -68,6 +69,11 @@ const data = {
       url: "/dashboard/transactions",
       icon: IconReceipt,
     },
+    {
+      title: "Notifications",
+      url: "/dashboard/notifications",
+      icon: IconBell,
+    }
   ]
 }
 

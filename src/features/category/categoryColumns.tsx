@@ -53,12 +53,17 @@ function CategoryActions({ category }: { category: Category }) {
 
 export const CategoryColumns: ColumnDef<Category>[] = [
   {
-    accessorKey: "name_en",
-    header: "Name (EN)",
-  },
-  {
-    accessorKey: "name_fr",
-    header: "Name (FR)",
+    id: "name",
+    header: "Name",
+    cell: ({ row }) => {
+      const category = row.original;
+      return (
+        <div>
+          <div className="font-medium">{category.name_en}</div>
+          <div className="text-sm text-gray-500">{category.name_fr}</div>
+        </div>
+      );
+    },
   },
   {
     id: "actions",

@@ -32,7 +32,7 @@ export function usePointTransactions() {
     queryFn: async (): Promise<{ data: PointTransaction[]; totalCount: number }> => {
       let query = supabase
         .from("point_transactions")
-        .select("*, profiles!point_transactions_user_id_fkey(email)", { count: "exact" });
+        .select("*, profiles!user_id(email)", { count: "exact" });
 
       // 🔍 Search
       if (search) {
@@ -70,7 +70,7 @@ export function usePointTransactions() {
 /* ------------------------------------------------- */
 /* 🟦 FETCH SINGLE POINT TRANSACTION                         */
 /* ------------------------------------------------- */
-export function usePointTransaction(id?: string | number) {
+export function usePointTransaction(id?: string | number, options?: object) {
   return useQuery({
     queryKey: ["point_transaction", id],
     queryFn: async (): Promise<PointTransaction | null> => {
@@ -86,6 +86,7 @@ export function usePointTransaction(id?: string | number) {
       return data;
     },
     enabled: !!id,
+    ...options,
   });
 }
 

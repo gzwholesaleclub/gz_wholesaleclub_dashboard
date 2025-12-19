@@ -36,7 +36,7 @@ export function CategoryForm({ id, children }: CategoryFormProps) {
   const [open, setOpen] = useState(false);
   const createCategory = useCreateCategory();
   const updateCategory = useUpdateCategory();
-  const { data: category } = useCategory(id);
+  const { data: category } = useCategory(id, { enabled: !!id && open });
 
   const form = useForm<CategoryFormData>({
     resolver: zodResolver(categoryFormSchema),

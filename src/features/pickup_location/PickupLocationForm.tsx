@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import { useCreatePickupLocation, useUpdatePickupLocation, usePickupLocation } from "./usePickupLocations";
 import { FieldLabel } from "@/components/ui/field";
+import { useAllAgents } from "../agent/useAgents";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const pickupLocationFormSchema = z.object({
   name: z
@@ -37,7 +39,9 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
   const [open, setOpen] = useState(false);
   const createPickupLocation = useCreatePickupLocation();
   const updatePickupLocation = useUpdatePickupLocation();
-  const { data: pickupLocation } = usePickupLocation(id);
+  const { data: pickupLocation } = usePickupLocation(id, { enabled: !!id && open });
+
+  const { data: agents } = useAllAgents();
 
   const form = useForm<PickupLocationFormData>({
     resolver: zodResolver(pickupLocationFormSchema),
@@ -122,6 +126,35 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
               </p>
             )}
           </div>
+
+                  <div>
+              <FieldLabel htmlFor="agent_user_id">Agent</FieldLabel>
+              <Select
+                value={form.watch("agent_user_id")?.toString() || ""}
+                onValueChange={(value) =>
+                  form.setValue("agent_user_id", value)
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select an agent" />
+                </SelectTrigger>
+                <SelectContent>
+                  {agents?.map((agent) => (
+                    <SelectItem
+                      key={agent.id}
+                      value={agent.id.toString()}
+                    >
+                      {agent.full_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {form.formState.errors.agent_user_id && (
+                <p className="text-sm text-red-600 mt-1">
+                  {form.formState.errors.agent_user_id.message}
+                </p>
+              )}
+            </div>
 
           <div className="flex justify-end space-x-2 pt-4">
             <Button

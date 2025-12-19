@@ -344,4 +344,39 @@ select
 from public.categories c
 where c.name_en = 'Snacks';
 
+
+
+  
+COMMIT;
+
+
+BEGIN;
+
+insert into public.pickup_locations (
+  name,
+  address,
+  is_deleted
+)
+values
+  (
+    'Downtown Branch',
+    '12 Market Road, Downtown',
+    false
+  ),
+  (
+    'Airport Branch',
+    'Terminal 2, Airport Road',
+    false
+  ),
+  (
+    'City Center Branch',
+    '45 Central Avenue, City Center',
+    false
+  ),
+  (
+    'North Zone Branch',
+    '88 North Street, North Zone',
+    false
+  );
+
 COMMIT;
