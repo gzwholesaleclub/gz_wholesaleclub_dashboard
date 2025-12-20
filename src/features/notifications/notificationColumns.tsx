@@ -1,68 +1,12 @@
 // features/notifications/notificationColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
-import { Button } from "@/components/ui/button";
-import {  Trash2, Bell, BellOff } from "lucide-react";
-import { useDeleteNotification, useUpdateNotification } from "./useNotifications";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useState } from "react";
 import type { Tables } from "../../types/supabase";
+import { formatDateLong } from "@/utils/date";
 
 type Notification = Tables<"notifications"> & {
   profiles?: { email: string | null } | null;
 };
 
-function NotificationActions({ notification }: { notification: Notification }) {
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const deleteNotification = useDeleteNotification();
-  const updateNotification = useUpdateNotification();
-
-  const handleDelete = () => {
-    deleteNotification.mutate(notification.id);
-  };
-
-  const toggleReadStatus = () => {
-    updateNotification.mutate({
-      id: notification.id,
-      updates: { is_read: !notification.is_read }
-    });
-  };
-
-  return (
-    <>
-      <div className="flex items-center space-x-2">
-        <Button 
-          variant="ghost" 
-          size="sm"
-          onClick={toggleReadStatus}
-          disabled={updateNotification.isPending}
-          title={notification.is_read ? "Mark as unread" : "Mark as read"}
-        >
-          {notification.is_read ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-        </Button>
-        <Button 
-          variant="ghost" 
-          size="sm"
-          onClick={() => setShowDeleteDialog(true)}
-          className="text-red-600 hover:text-red-700"
-          disabled={deleteNotification.isPending}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
-      </div>
-      
-      <ConfirmDialog
-        open={showDeleteDialog}
-        onOpenChange={setShowDeleteDialog}
-        title="Delete Notification"
-        description={`Are you sure you want to delete this notification? This action cannot be undone.`}
-        confirmText="Delete"
-        cancelText="Cancel"
-        onConfirm={handleDelete}
-        variant="destructive"
-      />
-    </>
-  );
-}
 
 export const NotificationColumns: ColumnDef<Notification>[] = [
   {
@@ -70,7 +14,7 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
     header: "Date",
     cell: ({ row }) => {
       const date = new Date(row.getValue("created_at"));
-      return date.toLocaleDateString() + " " + date.toLocaleTimeString();
+      return formatDateLong(date);
     },
   },
   {
@@ -113,14 +57,5 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
         </span>
       );
     },
-  },
-  {
-    id: "actions",
-    header: "Actions",
-    cell: ({ row }) => {
-      const notification = row.original;
-      
-      return <NotificationActions notification={notification} />;
-    },
-  },
+  }
 ];

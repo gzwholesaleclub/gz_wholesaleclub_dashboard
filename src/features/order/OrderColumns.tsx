@@ -1,16 +1,31 @@
 // features/order/OrderColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Edit, Trash2 } from "lucide-react";
-import { OrderForm } from "./OrderForm";
+import { Trash2, Eye } from "lucide-react";
 import { useDeleteOrder } from "./useOrders";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useState } from "react";
 import type { Tables } from "../../types/supabase";
+import { formatDateLong } from "@/utils/date";
+import { Link } from "react-router";
 
 type Order = Tables<"orders">;
+type OrderWithRelations = Order & {
+  profiles?: {
+    full_name: string | null;
+  };
+  pickup_locations?: {
+    name: string;
+    address: string;
+  };
+  order_number?: string;
+};
 
-function OrderActions({ order }: { order: Order }) {
+interface OrderActionsProps {
+  order: OrderWithRelations;
+}
+
+function OrderActions({ order }: OrderActionsProps) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const deleteOrder = useDeleteOrder();
 
@@ -20,12 +35,17 @@ function OrderActions({ order }: { order: Order }) {
 
   return (
     <>
-      <div className="flex items-center space-x-2">
-        <OrderForm id={order.id}>
-          <Button variant="ghost" size="sm">
-            <Edit className="h-4 w-4" />
-          </Button>
-        </OrderForm>
+      <div className="flex items-center ">
+        <Button 
+          variant="ghost" 
+          size="sm"
+          asChild
+        >
+          <Link to={`/dashboard/orders/${order.id}`}>
+            <Eye className="h-4 w-4" />
+          </Link>
+        </Button>
+        
         <Button 
           variant="ghost" 
           size="sm"
@@ -51,16 +71,20 @@ function OrderActions({ order }: { order: Order }) {
   );
 }
 
-export const OrderColumns: ColumnDef<Order>[] = [
+export const OrderColumns: ColumnDef<OrderWithRelations>[] = [
   {
     accessorKey: "id",
-    header: "Order ID",
+    header: "Order Number",
     cell: ({ row }) => {
-      const id = row.original.id;
+      const order = row.original;
+      
       return (
-        <span className="text-sm font-mono">
-          {id.slice(0, 8)}...
-        </span>
+        <Link
+          to={`/dashboard/orders/${order.id}`}
+          className="text-sm font-semibold hover:text-blue-500 hover:underline cursor-pointer"
+        >
+          {order.order_number || order.id}
+        </Link>
       );
     },
   },
@@ -68,10 +92,10 @@ export const OrderColumns: ColumnDef<Order>[] = [
     accessorKey: "user_id",
     header: "Customer",
     cell: ({ row }) => {
-      const userId = row.original.user_id;
+      const user = row.original.profiles;
       return (
         <span className="text-sm text-gray-600">
-          {userId ? `Customer ${userId.slice(0, 8)}...` : 'N/A'}
+          {user?.full_name || '-'}
         </span>
       );
     },
@@ -80,10 +104,10 @@ export const OrderColumns: ColumnDef<Order>[] = [
     accessorKey: "pickup_location_id",
     header: "Pickup Location",
     cell: ({ row }) => {
-      const locationId = row.original.pickup_location_id;
+      const location = row.original.pickup_locations;
       return (
         <span className="text-sm text-gray-600">
-          {locationId ? `Location ${locationId.slice(0, 8)}...` : 'N/A'}
+          {location?.name || '-'}
         </span>
       );
     },
@@ -131,7 +155,7 @@ export const OrderColumns: ColumnDef<Order>[] = [
       const amount = row.original.total_amount;
       return (
         <span className="text-sm font-medium">
-          ${amount ? `$${parseFloat(amount.toString()).toFixed(2)}` : '$0.00'}
+          ${amount ? `${parseFloat(amount.toString()).toFixed(2)}` : '$0.00'}
         </span>
       );
     },
@@ -153,7 +177,7 @@ export const OrderColumns: ColumnDef<Order>[] = [
     header: "Created At",
     cell: ({ row }) => {
       const date = row.original.created_at;
-      return date ? new Date(date).toLocaleDateString() : 'N/A';
+      return date ? formatDateLong(date) : 'N/A';
     },
   },
   {

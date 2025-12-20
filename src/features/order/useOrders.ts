@@ -20,20 +20,30 @@ type OrderUpdate = TablesUpdate<"orders">;
 /* ------------------------------------------------- */
 /* 🟨 FETCH ORDER LIST (PAGINATION + SEARCH)      */
 /* ------------------------------------------------- */
-export function useOrders() {
+export function useOrders(customerId?: string) {
   const [searchParams] = useSearchParams();
 
   const search = searchParams.get("search");
   const sort = searchParams.get("sort");
   const status = searchParams.get("status");
+  const pickupLocationId = searchParams.get("pickup_location_id");
   const page = Number(searchParams.get("page") ?? 1);
 
   return useQuery({
-    queryKey: ["orders", page, PAGE_SIZE, search, sort, status],
+    queryKey: ["orders",customerId, page, PAGE_SIZE, search, sort, status, pickupLocationId],
     queryFn: async (): Promise<{ data: Order[]; totalCount: number }> => {
       let query = supabase
         .from("orders")
         .select("*,profiles!inner(full_name), pickup_locations!inner(name)", { count: "exact" })
+
+
+      if(customerId){
+        query = query.eq("user_id", customerId);
+      }
+
+      if(pickupLocationId){
+        query = query.eq("pickup_location_id", pickupLocationId);
+      }
 
       // 🔍 Search
       if (search) {
@@ -86,7 +96,6 @@ export function useOrder(id?: string | number, options?: object) {
         .from("orders")
         .select("*,profiles!inner(full_name), pickup_locations!inner(name)")
         .eq("id", id)
-        .eq("is_deleted", false)
         .single();
 
       if (error) throw error;

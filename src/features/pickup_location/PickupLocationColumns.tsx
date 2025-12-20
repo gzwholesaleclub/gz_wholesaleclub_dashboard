@@ -7,6 +7,7 @@ import { useDeletePickupLocation } from "./usePickupLocations";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useState } from "react";
 import type { Tables } from "../../types/supabase";
+import { formatDateLong } from "@/utils/date";
 
 type PickupLocation = Tables<"pickup_locations">;
 type PickupLocationWithProfile = PickupLocation & {
@@ -83,7 +84,7 @@ export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
     header: "Created At",
     cell: ({ row }) => {
       const date = row.original.created_at;
-      return date ? new Date(date).toLocaleDateString() : 'N/A';
+      return formatDateLong(date || "");
     },
   },
   {

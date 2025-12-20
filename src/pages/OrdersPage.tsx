@@ -5,8 +5,6 @@ import { PAGE_SIZE } from "../utils/constants";
 import { OrderTableToolbar } from "@/features/order/OrderTableToolbar";
 import { OrderColumns } from "@/features/order/OrderColumns";
 import { useOrders } from "@/features/order/useOrders";
-import { OrderForm } from "@/features/order/OrderForm";
-import { Button } from "@/components/ui/button";
 
 const OrdersPage = () => {
   const orders = useOrders();
@@ -20,9 +18,6 @@ const OrdersPage = () => {
                 <div className="px-4 lg:px-6">
                   <div className="flex justify-between items-start">
                     <OrderTableToolbar onRefetch={orders.refetch} isLoading={orders.isPending} />
-                    <OrderForm>
-                      <Button>Add Order</Button>
-                    </OrderForm>
                   </div>
 
                   <OrderTable

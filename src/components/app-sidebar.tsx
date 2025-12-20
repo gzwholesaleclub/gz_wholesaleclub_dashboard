@@ -8,6 +8,7 @@ import {
   IconUsers,
   IconShoppingCart,
   IconBell,
+  IconUserPlus,
 } from "@tabler/icons-react"
 
 import { NavMain } from "@/components/nav-main"
@@ -17,10 +18,8 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
 } from "@/components/ui/sidebar"
+import logo from "@/assets/logo.png"
 
 const data = {
   user: {
@@ -65,9 +64,14 @@ const data = {
       icon: IconShoppingCart,
     },
      {
-      title: "Transactions",
-      url: "/dashboard/transactions",
+      title: "Point Transactions",
+      url: "/dashboard/point-transactions",
       icon: IconReceipt,
+    },
+    {
+      title: "Referrals",
+      url: "/dashboard/referrals",
+      icon: IconUserPlus,
     },
     {
       title: "Notifications",
@@ -81,19 +85,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              className="data-[slot=sidebar-menu-button]:!p-1.5"
-            >
-              <a href="#">
-                {/* <IconInnerShadowTop className="!size-5" /> */}
-                <span className="text-base font-semibold">GZ Wholesale Club</span>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <div className="flex flex-col items-center justify-center p-2">
+          <img 
+            src={logo} 
+            alt="GZ Wholesale Club Logo" 
+            className="h-16 w-auto mb-2"
+          />
+        </div>
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={data.navMain} />

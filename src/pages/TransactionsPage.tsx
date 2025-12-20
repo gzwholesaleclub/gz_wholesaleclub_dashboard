@@ -5,8 +5,6 @@ import { PAGE_SIZE } from "../utils/constants";
 import { PointTransactionTableToolbar } from "@/features/point_transactions/PointTransactionTableToolbar";
 import { PointTransactionColumns } from "@/features/point_transactions/pointTransactionColumns";
 import { usePointTransactions } from "@/features/point_transactions/usePointTransactions";
-import { PointTransactionForm } from "@/features/point_transactions/PointTransactionForm";
-import { Button } from "@/components/ui/button";
 
 const TransactionsPage = () => {
   const pointTransactions = usePointTransactions();
@@ -20,9 +18,6 @@ const TransactionsPage = () => {
             <div className="px-4 lg:px-6">
               <div className="flex justify-between items-start">
                 <PointTransactionTableToolbar onRefetch={pointTransactions.refetch} isLoading={pointTransactions.isPending} />
-                <PointTransactionForm>
-                  <Button>Add Transaction</Button>
-                </PointTransactionForm>
               </div>
 
               <PointTransactionTable

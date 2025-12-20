@@ -32,11 +32,11 @@ export function usePointTransactions() {
     queryFn: async (): Promise<{ data: PointTransaction[]; totalCount: number }> => {
       let query = supabase
         .from("point_transactions")
-        .select("*, profiles!user_id(email)", { count: "exact" });
+        .select("*, profiles!user_id(email,full_name)", { count: "exact" });
 
       // 🔍 Search
       if (search) {
-        query = query.or(`description.ilike.%${search}%,profiles.email.ilike.%${search}%`);
+        query = query.or(`description.ilike.%${search}%,profiles.email.ilike.%${search}%,profiles.full_name.ilike.%${search}%`);
       }
 
       // 🔃 Sort (example: created_at-asc, amount-desc)
