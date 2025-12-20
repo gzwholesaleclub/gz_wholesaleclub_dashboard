@@ -102,11 +102,11 @@ export function CustomerForm({ id, children }: CustomerFormProps) {
             <FieldLabel htmlFor="membership_status">Membership Status</FieldLabel>
             <Select
               value={form.watch("membership_status") || ""}
-              onValueChange={(value) =>
-                form.setValue("membership_status", value as any)
+              onValueChange={(value: string) =>
+                form.setValue("membership_status", value as "pending_payment" | "active" | "expired" | "cancelled")
               }
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Select status" />
               </SelectTrigger>
               <SelectContent>
@@ -122,11 +122,11 @@ export function CustomerForm({ id, children }: CustomerFormProps) {
             <FieldLabel htmlFor="membership_type">Membership Type</FieldLabel>
             <Select
               value={form.watch("membership_type") || ""}
-              onValueChange={(value) =>
-                form.setValue("membership_type", value as any)
+              onValueChange={(value: string) =>
+                form.setValue("membership_type", value as "none" | "regular" | "silver_prepay" | "gold_prepay")
               }
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Select type" />
               </SelectTrigger>
               <SelectContent>
@@ -157,11 +157,11 @@ export function CustomerForm({ id, children }: CustomerFormProps) {
             <FieldLabel htmlFor="preferred_language">Preferred Language</FieldLabel>
             <Select
               value={form.watch("preferred_language") || ""}
-              onValueChange={(value) =>
-                form.setValue("preferred_language", value as any)
+              onValueChange={(value: string) =>
+                form.setValue("preferred_language", value as "en" | "fr")
               }
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue placeholder="Select language" />
               </SelectTrigger>
               <SelectContent>

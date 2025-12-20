@@ -164,7 +164,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
                   setValue("category_id", value)
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue placeholder="Select a category" />
                 </SelectTrigger>
                 <SelectContent>

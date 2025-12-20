@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
+import { Check, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -11,10 +12,23 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { useCreatePickupLocation, useUpdatePickupLocation, usePickupLocation } from "./usePickupLocations";
 import { FieldLabel } from "@/components/ui/field";
 import { useAllAgents } from "../agent/useAgents";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
 const pickupLocationFormSchema = z.object({
   name: z
@@ -37,6 +51,7 @@ interface PickupLocationFormProps {
 
 export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
   const [open, setOpen] = useState(false);
+  const [agentComboboxOpen, setAgentComboboxOpen] = useState(false);
   const createPickupLocation = useCreatePickupLocation();
   const updatePickupLocation = useUpdatePickupLocation();
   const { data: pickupLocation } = usePickupLocation(id, { enabled: !!id && open });
@@ -129,26 +144,49 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
 
                   <div>
               <FieldLabel htmlFor="agent_user_id">Agent</FieldLabel>
-              <Select
-                value={form.watch("agent_user_id")?.toString() || ""}
-                onValueChange={(value) =>
-                  form.setValue("agent_user_id", value)
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select an agent" />
-                </SelectTrigger>
-                <SelectContent>
-                  {agents?.map((agent) => (
-                    <SelectItem
-                      key={agent.id}
-                      value={agent.id.toString()}
-                    >
-                      {agent.full_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Popover open={agentComboboxOpen} onOpenChange={setAgentComboboxOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={agentComboboxOpen}
+                    className="w-full justify-between"
+                  >
+                    {form.watch("agent_user_id")
+                      ? agents?.find((agent) => agent.id.toString() === form.watch("agent_user_id"))?.full_name
+                      : "Select an agent..."}
+                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-full p-0">
+                  <Command>
+                    <CommandInput placeholder="Search agent..." />
+                    <CommandList>
+                      <CommandEmpty>No agent found.</CommandEmpty>
+                      <CommandGroup>
+                        {agents?.map((agent) => (
+                          <CommandItem
+                            key={agent.id}
+                            value={agent.full_name || ""}
+                            onSelect={() => {
+                              form.setValue("agent_user_id", form.watch("agent_user_id") === agent.id.toString() ? "" : agent.id.toString());
+                              setAgentComboboxOpen(false);
+                            }}
+                          >
+                            {agent.full_name}
+                            <Check
+                              className={cn(
+                                "ml-auto h-4 w-4",
+                                form.watch("agent_user_id") === agent.id.toString() ? "opacity-100" : "opacity-0"
+                              )}
+                            />
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
               {form.formState.errors.agent_user_id && (
                 <p className="text-sm text-red-600 mt-1">
                   {form.formState.errors.agent_user_id.message}
