@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input"
 import { useAdminLogin } from "@/features/auth/useAuth"
 import { useNavigate } from "react-router"
 import { toast } from "sonner"
+import logo from "@/assets/logo.png"
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -56,12 +57,23 @@ export function LoginForm({
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
-      <Card>
-        <CardHeader>
-          <CardTitle>Login to your account</CardTitle>
-          <CardDescription>
-            Enter your email below to login to your account
-          </CardDescription>
+      <Card className="w-full max-w-md mx-auto">
+        <CardHeader className="text-center">
+          <div className="flex flex-col items-center space-y-4">
+            <img 
+              src={logo} 
+              alt="GZ Wholesale Club Logo" 
+              className="h-16 w-auto"
+            />
+            <div>
+              <CardTitle className="text-2xl font-bold text-gray-900">
+                Admin Login
+              </CardTitle>
+              <CardDescription className="text-gray-600 mt-2">
+                Enter your admin credentials to access the dashboard
+              </CardDescription>
+            </div>
+          </div>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)}>
