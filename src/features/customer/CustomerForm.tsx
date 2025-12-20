@@ -23,13 +23,7 @@ import { FieldLabel } from "@/components/ui/field";
 
 
 const customerFormSchema = z.object({
-  membership_status: z.enum(["pending_payment", "active", "expired", "cancelled"]).optional().nullable(),
-  membership_type: z.enum(["none", "regular", "silver_prepay", "gold_prepay"]).optional().nullable(),
-  total_points: z
-    .number()
-    .min(0, "Points must be at least 0")
-    .nullable()
-    .optional(),
+  full_name: z.string().min(1, "Full name is required"),
   preferred_language: z.enum(["en", "fr"]).optional().nullable(),
 });
 
@@ -46,9 +40,7 @@ export function CustomerForm({ id, children }: CustomerFormProps) {
   const { data: customer } = useCustomer(id, { enabled: !!id && open });
 
   const defaultValues = {
-    membership_status: "active" as const,
-    membership_type: "none" as const,
-    total_points: 0,
+    full_name: "",
     preferred_language: "en" as const,
   };
 
@@ -81,9 +73,7 @@ export function CustomerForm({ id, children }: CustomerFormProps) {
   useEffect(() => {
     if (customer) {
       form.reset({
-        membership_status: customer.membership_status || null,
-        membership_type: customer.membership_type || null,
-        total_points: customer.total_points || 0,
+        full_name: customer.full_name || "",
         preferred_language: customer.preferred_language || null,
       });
     }
@@ -99,56 +89,15 @@ export function CustomerForm({ id, children }: CustomerFormProps) {
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
 
           <div>
-            <FieldLabel htmlFor="membership_status">Membership Status</FieldLabel>
-            <Select
-              value={form.watch("membership_status") || ""}
-              onValueChange={(value: string) =>
-                form.setValue("membership_status", value as "pending_payment" | "active" | "expired" | "cancelled")
-              }
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Select status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="pending_payment">Pending Payment</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="expired">Expired</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div>
-            <FieldLabel htmlFor="membership_type">Membership Type</FieldLabel>
-            <Select
-              value={form.watch("membership_type") || ""}
-              onValueChange={(value: string) =>
-                form.setValue("membership_type", value as "none" | "regular" | "silver_prepay" | "gold_prepay")
-              }
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Select type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">None</SelectItem>
-                <SelectItem value="regular">Regular</SelectItem>
-                <SelectItem value="silver_prepay">Silver Prepay</SelectItem>
-                <SelectItem value="gold_prepay">Gold Prepay</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div>
-            <FieldLabel htmlFor="total_points">Points</FieldLabel>
+            <FieldLabel htmlFor="full_name">Full Name</FieldLabel>
             <Input
-              type="number"
-              {...form.register("total_points", { valueAsNumber: true })}
-              placeholder="Enter points"
+              {...form.register("full_name")}
+              placeholder="Enter full name"
               disabled={form.formState.isSubmitting}
             />
-            {form.formState.errors.total_points && (
+            {form.formState.errors.full_name && (
               <p className="text-sm text-red-600">
-                {form.formState.errors.total_points.message}
+                {form.formState.errors.full_name.message}
               </p>
             )}
           </div>

@@ -307,6 +307,7 @@ export type Database = {
         Row: {
           created_at: string | null
           id: string
+          order_number: string
           payment_method: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id: string | null
           status: Database["public"]["Enums"]["order_status"] | null
@@ -317,6 +318,7 @@ export type Database = {
         Insert: {
           created_at?: string | null
           id?: string
+          order_number: string
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id?: string | null
           status?: Database["public"]["Enums"]["order_status"] | null
@@ -327,6 +329,7 @@ export type Database = {
         Update: {
           created_at?: string | null
           id?: string
+          order_number?: string
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id?: string | null
           status?: Database["public"]["Enums"]["order_status"] | null
@@ -744,6 +747,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      generate_order_number: { Args: never; Returns: string }
       is_admin: { Args: never; Returns: boolean }
       process_weekly_prepay_bonus: { Args: never; Returns: undefined }
       promote_user_to_agent: {

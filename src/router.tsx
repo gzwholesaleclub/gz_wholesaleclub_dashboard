@@ -13,7 +13,9 @@ const CustomerDetailPage = lazy(() => import("./pages/CustomerDetailPage"));
 const AgentsPage = lazy(() => import("./pages/AgentsPage"));
 const PickupLocationsPage = lazy(() => import("./pages/PickupLocationsPage"));
 const OrdersPage = lazy(() => import("./pages/OrdersPage"));
+const OrderDetailPage = lazy(() => import("./pages/OrderDetailPage"));
 const TransactionsPage = lazy(() => import("./pages/TransactionsPage"));
+const ReferralPage = lazy(() => import("./pages/ReferralPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 
 export const router = createBrowserRouter([
@@ -65,8 +67,16 @@ export const router = createBrowserRouter([
             element: <OrdersPage />,
           },
           {
-            path: "transactions",
+            path: "orders/:id",
+            element: <OrderDetailPage />,
+          },
+          {
+            path: "point-transactions",
             element: <TransactionsPage />,
+          },
+          {
+            path: "referrals",
+            element: <ReferralPage />,
           },
           {
             path: "notifications",

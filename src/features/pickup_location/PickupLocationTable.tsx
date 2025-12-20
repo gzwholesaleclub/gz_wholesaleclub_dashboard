@@ -36,15 +36,15 @@ export function PickupLocationTable<TData>({
   });
 
   return (
-    <div className="rounded-md border">
+    <div className="rounded-md border overflow-hidden">
       <Table>
-        <TableHeader>
+        <TableHeader className="bg-gray-50 border-b">
           {table.getHeaderGroups().map(headerGroup => (
             <TableRow key={headerGroup.id}>
               {headerGroup.headers.map(header => (
                 <TableHead
                   key={header.id}
-                  className="cursor-pointer"
+                  className="cursor-pointer uppercase text-xs font-semibold text-gray-700 tracking-wider h-12 px-4"
                 >
                   {header.isPlaceholder
                     ? null
@@ -58,23 +58,27 @@ export function PickupLocationTable<TData>({
           ))}
         </TableHeader>
 
-        <TableBody>
+        <TableBody className="bg-white">
           {isLoading ? (
             // Loading skeleton rows
             Array.from({ length: 5 }).map((_, index) => (
-              <TableRow key={`skeleton-${index}`}>
+              <TableRow key={`skeleton-${index}`} className="border-b">
                 {columns.map((_, colIndex) => (
-                  <TableCell key={`skeleton-cell-${colIndex}`}>
+                  <TableCell key={`skeleton-cell-${colIndex}`} className="py-3 px-4">
                     <Skeleton className="h-4 w-full" />
                   </TableCell>
                 ))}
               </TableRow>
             ))
           ) : table.getRowModel().rows.length ? (
-            table.getRowModel().rows.map(row => (
-              <TableRow key={row.id}>
+            table.getRowModel().rows.map((row, index) => (
+              <TableRow
+                key={row.id}
+                data-state={row.getIsSelected() && "selected"}
+                className={`border-b ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'} hover:bg-gray-50 transition-colors`}
+              >
                 {row.getVisibleCells().map(cell => (
-                  <TableCell key={cell.id}>
+                  <TableCell key={cell.id} className="py-3 px-4 text-sm">
                     {flexRender(
                       cell.column.columnDef.cell,
                       cell.getContext()
@@ -85,8 +89,11 @@ export function PickupLocationTable<TData>({
             ))
           ) : (
             <TableRow>
-              <TableCell colSpan={columns.length} className="text-center">
-                No results
+              <TableCell
+                colSpan={columns.length}
+                className="h-24 text-center text-gray-500"
+              >
+                No results.
               </TableCell>
             </TableRow>
           )}

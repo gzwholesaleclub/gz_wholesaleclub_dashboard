@@ -33,11 +33,17 @@ export const CustomerColumns: ColumnDef<Customer>[] = [
   {
     accessorKey: "membership_id",
     header: "Membership ID",
-    cell: ({ row }) => (
-      <span className="font-semibold">
-        {row.original.membership_id}
-      </span>
-    ),
+    cell: ({ row }) => {
+      const customer = row.original;
+      return (
+        <Link
+          to={`/dashboard/customers/${customer.id}`}
+          className="text-sm font-semibold hover:text-blue-500 hover:underline cursor-pointer"
+        >
+          {customer.membership_id}
+        </Link>
+      );
+    }
   },
   {
     accessorKey: "full_name",
