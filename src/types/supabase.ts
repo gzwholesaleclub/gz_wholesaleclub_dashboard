@@ -7,30 +7,10 @@ export type Json =
   | Json[]
 
 export type Database = {
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.1"
   }
   public: {
     Tables: {
@@ -79,7 +59,7 @@ export type Database = {
       categories: {
         Row: {
           created_at: string | null
-          id: number
+          id: string
           is_deleted: boolean | null
           name_en: string
           name_fr: string
@@ -87,7 +67,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
-          id?: number
+          id?: string
           is_deleted?: boolean | null
           name_en: string
           name_fr: string
@@ -95,7 +75,7 @@ export type Database = {
         }
         Update: {
           created_at?: string | null
-          id?: number
+          id?: string
           is_deleted?: boolean | null
           name_en?: string
           name_fr?: string
@@ -202,6 +182,67 @@ export type Database = {
           {
             foreignKeyName: "notifications_user_id_fkey"
             columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      order_alternative_requests: {
+        Row: {
+          created_at: string | null
+          id: string
+          note: string | null
+          order_id: string
+          order_item_id: string
+          requested_by: string
+          status:
+            | Database["public"]["Enums"]["alternative_request_status"]
+            | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          note?: string | null
+          order_id: string
+          order_item_id: string
+          requested_by: string
+          status?:
+            | Database["public"]["Enums"]["alternative_request_status"]
+            | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          note?: string | null
+          order_id?: string
+          order_item_id?: string
+          requested_by?: string
+          status?:
+            | Database["public"]["Enums"]["alternative_request_status"]
+            | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_alternative_requests_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_alternative_requests_order_item_id_fkey"
+            columns: ["order_item_id"]
+            isOneToOne: true
+            referencedRelation: "order_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_alternative_requests_requested_by_fkey"
+            columns: ["requested_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -335,7 +376,15 @@ export type Database = {
           is_deleted?: boolean | null
           name?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "pickup_locations_agent_user_id_fkey1"
+            columns: ["agent_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       point_transactions: {
         Row: {
@@ -485,7 +534,7 @@ export type Database = {
       products: {
         Row: {
           brand: string | null
-          category_id: number | null
+          category_id: string | null
           created_at: string | null
           id: string
           image_url: string | null
@@ -499,7 +548,7 @@ export type Database = {
         }
         Insert: {
           brand?: string | null
-          category_id?: number | null
+          category_id?: string | null
           created_at?: string | null
           id?: string
           image_url?: string | null
@@ -513,7 +562,7 @@ export type Database = {
         }
         Update: {
           brand?: string | null
-          category_id?: number | null
+          category_id?: string | null
           created_at?: string | null
           id?: string
           image_url?: string | null
@@ -539,6 +588,8 @@ export type Database = {
         Row: {
           assigned_location_id: string | null
           created_at: string | null
+          email: string | null
+          full_name: string | null
           id: string
           is_deleted: boolean | null
           membership_end_date: string | null
@@ -558,6 +609,8 @@ export type Database = {
         Insert: {
           assigned_location_id?: string | null
           created_at?: string | null
+          email?: string | null
+          full_name?: string | null
           id: string
           is_deleted?: boolean | null
           membership_end_date?: string | null
@@ -579,6 +632,8 @@ export type Database = {
         Update: {
           assigned_location_id?: string | null
           created_at?: string | null
+          email?: string | null
+          full_name?: string | null
           id?: string
           is_deleted?: boolean | null
           membership_end_date?: string | null
@@ -661,6 +716,14 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: undefined
       }
+      add_alternative_product: {
+        Args: {
+          p_new_product_id: string
+          p_quantity?: number
+          p_request_id: string
+        }
+        Returns: undefined
+      }
       add_points: {
         Args: {
           p_amount: number
@@ -689,6 +752,7 @@ export type Database = {
       }
     }
     Enums: {
+      alternative_request_status: "pending" | "resolved"
       language_type: "en" | "fr"
       membership_status: "pending_payment" | "active" | "expired" | "cancelled"
       membership_type: "none" | "regular" | "silver_prepay" | "gold_prepay"
@@ -840,11 +904,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {
+      alternative_request_status: ["pending", "resolved"],
       language_type: ["en", "fr"],
       membership_status: ["pending_payment", "active", "expired", "cancelled"],
       membership_type: ["none", "regular", "silver_prepay", "gold_prepay"],
@@ -876,4 +938,3 @@ export const Constants = {
     },
   },
 } as const
-

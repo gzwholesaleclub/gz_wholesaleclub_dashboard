@@ -17,7 +17,9 @@ import {
   FieldError,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useLogin } from "@/features/auth/useAuth"
+import { useAdminLogin } from "@/features/auth/useAuth"
+import { useNavigate } from "react-router"
+import { toast } from "sonner"
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -30,7 +32,8 @@ export function LoginForm({
   className,
   ...props
 }: React.ComponentProps<"div">) {
-  const loginMutation = useLogin()
+  const loginMutation = useAdminLogin()
+  const navigate = useNavigate()
   
   const {
     register,
@@ -41,7 +44,14 @@ export function LoginForm({
   })
 
   const onSubmit = async (data: LoginFormData) => {
-    loginMutation.mutate(data)
+    loginMutation.mutate(data,{
+      onSuccess: () => {
+        navigate("/dashboard/home")
+      },
+      onError: (error) => {
+        toast.error(error.message)
+      }
+    })
   }
 
   return (
@@ -61,7 +71,7 @@ export function LoginForm({
                 <Input
                   id="email"
                   type="email"
-                  placeholder="m@example.com"
+                  placeholder="Enter Email Address"
                   {...register("email")}
                 />
                 {errors.email && (
@@ -71,16 +81,11 @@ export function LoginForm({
               <Field>
                 <div className="flex items-center">
                   <FieldLabel htmlFor="password">Password</FieldLabel>
-                  <a
-                    href="#"
-                    className="ml-auto inline-block text-sm underline-offset-4 hover:underline"
-                  >
-                    Forgot your password?
-                  </a>
                 </div>
                 <Input
                   id="password"
                   type="password"
+                  placeholder="Enter Password"
                   {...register("password")}
                 />
                 {errors.password && (
@@ -91,7 +96,6 @@ export function LoginForm({
                 <Button type="submit" disabled={loginMutation.isPending} className="w-full">
                   {loginMutation.isPending ? "Logging in..." : "Login"}
                 </Button>
-                {loginMutation.error && <FieldError>{loginMutation.error.message}</FieldError>}
               </Field>
             </FieldGroup>
           </form>

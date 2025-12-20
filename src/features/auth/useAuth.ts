@@ -10,14 +10,8 @@ export interface LoginCredentials {
   password: string;
 }
 
-export interface RegisterCredentials {
-  email: string;
-  password: string;
-  fullName: string;
-}
-
 /* ----------------------------------------
-   Login
+   Normal User Login
 ---------------------------------------- */
 
 export function useLogin() {
@@ -29,35 +23,35 @@ export function useLogin() {
       });
 
       if (error) throw error;
-
-      // ⚠️ data.session may be null if email verification is required
       return data;
     },
   });
 }
 
 /* ----------------------------------------
-   Register
+   Admin Login (DB-authorized)
 ---------------------------------------- */
 
-export function useRegister() {
+export function useAdminLogin() {
   return useMutation({
-    mutationFn: async ({
-      email,
-      password,
-      fullName,
-    }: RegisterCredentials) => {
-      const { data, error } = await supabase.auth.signUp({
+    mutationFn: async ({ email, password }: LoginCredentials) => {
+      // 1️⃣ Authenticate
+      const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
-        options: {
-          data: {
-            full_name: fullName,
-          },
-        },
       });
 
       if (error) throw error;
+      if (!data.user) throw new Error("Authentication failed");
+
+      // 2️⃣ Authorize via DB (RLS safe)
+      const { data: isAdmin, error: adminError } =
+        await supabase.rpc("is_admin");
+
+      if (adminError || !isAdmin) {
+        await supabase.auth.signOut();
+        throw new Error("Access denied");
+      }
 
       return data;
     },
@@ -65,7 +59,7 @@ export function useRegister() {
 }
 
 /* ----------------------------------------
-   Logout
+   Logout (for both admin & user)
 ---------------------------------------- */
 
 export function useLogout() {
@@ -77,7 +71,7 @@ export function useLogout() {
       if (error) throw error;
     },
     onSuccess: () => {
-      // 🔥 Clear all cached user data
+      // 🔥 Clear everything (auth-dependent data)
       queryClient.clear();
     },
   });

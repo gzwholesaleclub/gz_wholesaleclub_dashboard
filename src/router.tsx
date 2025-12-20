@@ -1,12 +1,20 @@
 import { createBrowserRouter, Navigate } from "react-router";
-import LoginPage from "./pages/LoginPage";
-import HomePage from "./pages/HomePage";
-import RegisterPage from "./pages/RegisterPage";
-import DashboardLayout from "./layout/DashboardLayout";
-import ProductsPage from "./pages/ProductsPage";
+import { lazy } from "react";
 import AuthLayout from "./layout/AuthLayout";
-import { ProtectedRoute } from "./features/auth/ProtectedRoute";
-import { PublicRoute } from "./features/auth/PublicRoute";
+import DashboardLayout from "./layout/DashboardLayout";
+import AdminRoute from "./features/auth/AdminRoute";
+
+const LoginPage = lazy(() => import("./pages/LoginPage"));
+const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const ProductsPage = lazy(() => import("./pages/ProductsPage"));
+const CategoriesPage = lazy(() => import("./pages/CategoriesPage"));
+const CustomersPage = lazy(() => import("./pages/CustomersPage"));
+const CustomerDetailPage = lazy(() => import("./pages/CustomerDetailPage"));
+const AgentsPage = lazy(() => import("./pages/AgentsPage"));
+const PickupLocationsPage = lazy(() => import("./pages/PickupLocationsPage"));
+const OrdersPage = lazy(() => import("./pages/OrdersPage"));
+const TransactionsPage = lazy(() => import("./pages/TransactionsPage"));
+const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 
 export const router = createBrowserRouter([
   {
@@ -15,7 +23,7 @@ export const router = createBrowserRouter([
   },
   {
     path: "dashboard",
-    element: <ProtectedRoute />,
+    element: <AdminRoute />,
     children: [
       {
         element: <DashboardLayout />,
@@ -26,19 +34,50 @@ export const router = createBrowserRouter([
           },
           {
             path: "home",
-            element: <HomePage />,
+            element: <DashboardPage />,
           },
           {
-            path: "books",
+            path: "products",
             element: <ProductsPage />,
+          },
+          {
+            path: "categories",
+            element: <CategoriesPage />,
+          },
+          {
+            path: "customers",
+            element: <CustomersPage />,
+          },
+          {
+            path: "customers/:id",
+            element: <CustomerDetailPage />,
+          },
+          {
+            path: "agents",
+            element: <AgentsPage />,
+          },
+          {
+            path: "pickup-locations",
+            element: <PickupLocationsPage />,
+          },
+          {
+            path: "orders",
+            element: <OrdersPage />,
+          },
+          {
+            path: "transactions",
+            element: <TransactionsPage />,
+          },
+          {
+            path: "notifications",
+            element: <NotificationsPage />,
           },
         ],
       },
     ],
   },
   {
-    path: "auth",
-    element: <PublicRoute />,
+    path: "/",
     children: [
       {
         element: <AuthLayout />,
@@ -50,10 +89,6 @@ export const router = createBrowserRouter([
           {
             path: "login",
             element: <LoginPage />,
-          },
-          {
-            path: "register",
-            element: <RegisterPage />,
           },
         ],
       },
