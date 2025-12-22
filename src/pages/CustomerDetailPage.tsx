@@ -2,6 +2,7 @@ import { useParams, Link } from "react-router";
 import { SiteHeader } from "@/components/site-header";
 import { useCustomer } from "@/features/customer/useCustomers";
 import { CustomerForm } from "@/features/customer/CustomerForm";
+import { useBlockUnblockUser } from "@/features/auth/useBlockUnblockUser";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -11,6 +12,8 @@ import {
   Users,
   ShoppingCart,
   Coins,
+  Ban,
+  UserCheck,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useReferrals } from "@/features/referral/useReferrals";
@@ -30,7 +33,18 @@ const CustomerDetailPage = () => {
   const { data: customer, isLoading, error } = useCustomer(id);
   const { data: referralsData, isLoading: referralsLoading } = useReferrals(id);
   const { data: ordersData, isLoading: ordersLoading } = useOrders(id);
-  const { data: pointTransactionsData, isLoading: pointTransactionsLoading } = usePointTransactions();
+  const { data: pointTransactionsData, isLoading: pointTransactionsLoading } =
+    usePointTransactions();
+  const blockUnblockUser = useBlockUnblockUser();
+
+  const handleToggleBlock = () => {
+    if (customer && id) {
+      blockUnblockUser.mutate({
+        user_id: customer.id,
+        action: (customer as any).blocked ? "unblock" : "block",
+      });
+    }
+  };
 
   if (isLoading) {
     return (
@@ -166,12 +180,39 @@ const CustomerDetailPage = () => {
                     Back to Customers
                   </Link>
                 </Button>
-                <CustomerForm id={customer.id}>
-                  <Button>
-                    <Edit className="h-4 w-4 mr-2" />
-                    Edit Customer
+                <div className="flex space-x-2">
+                  <CustomerForm id={customer.id}>
+                    <Button>
+                      <Edit className="h-4 w-4 mr-2" />
+                      Edit Customer
+                    </Button>
+                  </CustomerForm>
+                  <Button
+                    variant={
+                      (customer as any).blocked ? "default" : "destructive"
+                    }
+                    onClick={handleToggleBlock}
+                    disabled={blockUnblockUser.isPending}
+                    className={
+                      (customer as any).blocked
+                        ? "bg-green-600 hover:bg-green-700 text-white"
+                        : ""
+                    }
+                  >
+                    {(customer as any).blocked ? (
+                      <UserCheck className="h-4 w-4 mr-2" />
+                    ) : (
+                      <Ban className="h-4 w-4 mr-2" />
+                    )}
+                    {blockUnblockUser.isPending
+                      ? (customer as any).blocked
+                        ? "Unblocking..."
+                        : "Banning..."
+                      : (customer as any).blocked
+                      ? "Unblock User"
+                      : "Block User"}
                   </Button>
-                </CustomerForm>
+                </div>
               </div>
 
               <div className="space-y-8">
@@ -199,7 +240,7 @@ const CustomerDetailPage = () => {
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Full Name
                         </dt>
-                        <dd className="mt-1 text-sm text-gray-900">
+                        <dd className="mt-1 text-sm font-bold text-gray-900">
                           {customer.full_name || "N/A"}
                         </dd>
                       </div>
@@ -207,8 +248,24 @@ const CustomerDetailPage = () => {
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Email
                         </dt>
-                        <dd className="mt-1 text-sm text-gray-900">
+                        <dd className="mt-1 text-sm font-bold text-gray-900">
                           {customer.email || "N/A"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Referral Code
+                        </dt>
+                        <dd className="mt-1 text-sm font-bold text-gray-900">
+                          {customer.referral_code || "N/A"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Total Points
+                        </dt>
+                        <dd className="mt-1 text-sm font-bold text-gray-900">
+                          {customer.total_points?.toLocaleString() || "0"}
                         </dd>
                       </div>
                       <div>
@@ -243,6 +300,23 @@ const CustomerDetailPage = () => {
                           </Badge>
                         </dd>
                       </div>
+
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Account Status
+                        </dt>
+                        <dd className="mt-1">
+                          <Badge
+                            className={
+                              customer.blocked
+                                ? "bg-red-100 text-red-800"
+                                : "bg-green-100 text-green-800"
+                            }
+                          >
+                            {customer.blocked ? "Blocked" : "Active"}
+                          </Badge>
+                        </dd>
+                      </div>
                       <div>
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Membership Start Date
@@ -260,19 +334,75 @@ const CustomerDetailPage = () => {
                         </dd>
                       </div>
                       <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Date of Birth
+                        </dt>
+                        <dd className="mt-1 text-sm text-gray-900">
+                          {formatDateLong(customer.date_of_birth)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Gender
+                        </dt>
+                        <dd className="mt-1 text-sm text-gray-900">
+                          {customer.gender || "N/A"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Nationality
+                        </dt>
+                        <dd className="mt-1 text-sm text-gray-900">
+                          {customer.nationality || "N/A"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Preferred Language
+                        </dt>
+                        <dd className="mt-1 text-sm text-gray-900">
+                          {customer.preferred_language || "N/A"}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Address
+                        </dt>
+                        <dd className="mt-1 text-sm text-gray-900">
+                          {customer.address ? (
+                            <div>
+                              <p className="font-bold">{customer.address}</p>
+                              {(customer.city ||
+                                customer.state ||
+                                customer.pincode) && (
+                                <p className="text-gray-600">
+                                  {customer.city && `${customer.city}`}
+                                  {customer.city && customer.state && ", "}
+                                  {customer.state && `${customer.state}`}
+                                  {(customer.city || customer.state) &&
+                                    customer.pincode &&
+                                    " - "}
+                                  {customer.pincode && `${customer.pincode}`}
+                                </p>
+                              )}
+                              {customer.landmark && (
+                                <p className="text-gray-600 text-sm">
+                                  Landmark: {customer.landmark}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            "N/A"
+                          )}
+                        </dd>
+                      </div>
+                      <div>
                         <dt className="text-sm font-medium text-gray-500">
                           Created At
                         </dt>
                         <dd className="mt-1 text-sm text-gray-900">
                           {formatDateLong(customer.created_at)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500">
-                          Updated At
-                        </dt>
-                        <dd className="mt-1 text-sm text-gray-900">
-                          {formatDateLong(customer.updated_at)}
                         </dd>
                       </div>
                     </dl>

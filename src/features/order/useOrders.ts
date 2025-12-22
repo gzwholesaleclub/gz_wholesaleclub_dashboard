@@ -6,16 +6,16 @@ import { PAGE_SIZE } from "../../utils/constants";
 // 👇 import ONLY from generated types
 import type {
   Tables,
-  TablesInsert,
   TablesUpdate,
+  Database,
 } from "../../types/supabase";
 
 /* ------------------------------------------------- */
 /* 🧠 TYPES (FROM SUPABASE GENERATED TYPES)          */
 /* ------------------------------------------------- */
 type Order = Tables<"orders">;
-type OrderInsert = TablesInsert<"orders">;
 type OrderUpdate = TablesUpdate<"orders">;
+type OrderDetailView = Database["public"]["Views"]["order_details_view"]["Row"];
 
 /* ------------------------------------------------- */
 /* 🟨 FETCH ORDER LIST (PAGINATION + SEARCH)      */
@@ -89,13 +89,13 @@ export function useOrders(customerId?: string) {
 export function useOrder(id?: string | number, options?: object) {
   return useQuery({
     queryKey: ["order", id],
-    queryFn: async (): Promise<Order | null> => {
+    queryFn: async (): Promise<OrderDetailView | null> => {
       if (!id) return null;
 
       const { data, error } = await supabase
-        .from("orders")
-        .select("*,profiles!inner(full_name), pickup_locations!inner(name)")
-        .eq("id", id)
+        .from("order_details_view")
+        .select("*")
+        .eq("order_id", id)
         .single();
 
       if (error) throw error;
@@ -103,29 +103,6 @@ export function useOrder(id?: string | number, options?: object) {
     },
     enabled: !!id,
     ...options,
-  });
-}
-
-/* ------------------------------------------------- */
-/* ✏️ CREATE ORDER                              */
-/* ------------------------------------------------- */
-export function useCreateOrder() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (order: OrderInsert) => {
-      const { data, error } = await supabase
-        .from("orders")
-        .insert(order)
-        .select()
-        .maybeSingle();
-
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
-    },
   });
 }
 
@@ -161,26 +138,4 @@ export function useUpdateOrder() {
   });
 }
 
-/* ------------------------------------------------- */
-/* 🗑️ DELETE ORDER                               */
-/* ------------------------------------------------- */
-export function useDeleteOrder() {
-  const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async (id: string | number) => {
-      const { data, error } = await supabase
-        .from("orders")
-        .update({ is_deleted: true })
-        .eq("id", id)
-        .select()
-        .maybeSingle();
-
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
-    },
-  });
-}

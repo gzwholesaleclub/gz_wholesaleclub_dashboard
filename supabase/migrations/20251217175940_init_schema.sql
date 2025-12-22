@@ -323,6 +323,27 @@ $$;
 ALTER FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."can_login_as"("expected_role" "text", "user_email" "text") RETURNS boolean
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    AS $$
+begin
+  return exists (
+    select 1
+    from profiles p
+    join auth.users u on u.id = p.id
+    where u.email = user_email
+      and p.role = expected_role::user_role
+  );
+exception
+  when invalid_text_representation then
+    return false;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."can_login_as"("expected_role" "text", "user_email" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid" DEFAULT NULL::"uuid", "p_prepay_plan_id" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -347,6 +368,31 @@ $$;
 
 
 ALTER FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."generate_order_number"() RETURNS "text"
+    LANGUAGE "plpgsql"
+    AS $$
+begin
+  return 'ORD-' || to_char(now(), 'YYYYMMDD') || '-' ||
+         upper(substring(gen_random_uuid()::text, 1, 6));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."generate_order_number"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_user_role"() RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    AS $$
+  select role
+  from profiles
+  where id = auth.uid();
+$$;
+
+
+ALTER FUNCTION "public"."get_user_role"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."handle_new_user"() RETURNS "trigger"
@@ -379,7 +425,7 @@ ALTER FUNCTION "public"."handle_new_user"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."is_admin"() RETURNS boolean
-    LANGUAGE "sql" STABLE
+    LANGUAGE "sql" STABLE SECURITY DEFINER
     AS $$
   SELECT EXISTS (
     SELECT 1
@@ -391,8 +437,6 @@ $$;
 
 
 ALTER FUNCTION "public"."is_admin"() OWNER TO "postgres";
-
-GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated; 
 
 
 COMMENT ON FUNCTION "public"."is_admin"() IS 'Returns true if the current authenticated user has admin role.';
@@ -610,6 +654,21 @@ $$;
 
 ALTER FUNCTION "public"."referral_bonus_trigger"() OWNER TO "postgres";
 
+
+CREATE OR REPLACE FUNCTION "public"."set_order_number"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    AS $$
+begin
+  if new.order_number is null then
+    new.order_number := generate_order_number();
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."set_order_number"() OWNER TO "postgres";
+
 SET default_tablespace = '';
 
 SET default_table_access_method = "heap";
@@ -725,7 +784,8 @@ CREATE TABLE IF NOT EXISTS "public"."orders" (
     "payment_method" "public"."payment_method",
     "total_amount" numeric(10,2),
     "total_points_redeemed" integer DEFAULT 0,
-    "created_at" timestamp with time zone DEFAULT "now"()
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "order_number" "text" NOT NULL
 );
 
 ALTER TABLE ONLY "public"."orders" REPLICA IDENTITY FULL;
@@ -827,7 +887,9 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "membership_end_date" "date",
     "is_deleted" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"()
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "full_name" "text",
+    "email" "text"
 );
 
 
@@ -885,6 +947,11 @@ ALTER TABLE ONLY "public"."order_alternative_requests"
 
 ALTER TABLE ONLY "public"."order_items"
     ADD CONSTRAINT "order_items_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."orders"
+    ADD CONSTRAINT "orders_order_number_key" UNIQUE ("order_number");
 
 
 
@@ -951,6 +1018,10 @@ CREATE INDEX "idx_points_user" ON "public"."point_transactions" USING "btree" ("
 
 
 CREATE INDEX "idx_prepay_active" ON "public"."prepay_plans" USING "btree" ("status");
+
+
+
+CREATE OR REPLACE TRIGGER "before_insert_orders" BEFORE INSERT ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."set_order_number"();
 
 
 
@@ -1036,7 +1107,7 @@ ALTER TABLE ONLY "public"."orders"
 
 
 ALTER TABLE ONLY "public"."pickup_locations"
-    ADD CONSTRAINT "pickup_locations_agent_user_id_fkey" FOREIGN KEY ("agent_user_id") REFERENCES "auth"."users"("id");
+    ADD CONSTRAINT "pickup_locations_agent_user_id_fkey1" FOREIGN KEY ("agent_user_id") REFERENCES "public"."profiles"("id");
 
 
 
@@ -1118,6 +1189,10 @@ CREATE POLICY "Admin can read all notifications" ON "public"."notifications" FOR
 
 
 CREATE POLICY "Admin can read all order_items" ON "public"."order_items" FOR SELECT USING ("public"."is_admin"());
+
+
+
+CREATE POLICY "Admin can read all products" ON "public"."point_transactions" FOR SELECT USING ("public"."is_admin"());
 
 
 
@@ -1265,6 +1340,10 @@ CREATE POLICY "Public read pickup locations" ON "public"."pickup_locations" FOR 
 
 
 CREATE POLICY "Public read products" ON "public"."products" FOR SELECT USING (("is_deleted" = false));
+
+
+
+CREATE POLICY "Users can read own profile" ON "public"."profiles" FOR SELECT TO "authenticated" USING (("id" = "auth"."uid"()));
 
 
 
@@ -1511,12 +1590,6 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
-
-
-
-
-
-
 GRANT ALL ON FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") TO "service_role";
@@ -1535,9 +1608,29 @@ GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integ
 
 
 
+REVOKE ALL ON FUNCTION "public"."can_login_as"("expected_role" "text", "user_email" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_login_as"("expected_role" "text", "user_email" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."can_login_as"("expected_role" "text", "user_email" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."can_login_as"("expected_role" "text", "user_email" "text") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."generate_order_number"() TO "anon";
+GRANT ALL ON FUNCTION "public"."generate_order_number"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."generate_order_number"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_user_role"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_user_role"() TO "anon";
+GRANT ALL ON FUNCTION "public"."get_user_role"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_role"() TO "service_role";
 
 
 
@@ -1586,6 +1679,12 @@ GRANT ALL ON FUNCTION "public"."promote_user_to_agent"("p_user_id" "uuid", "p_lo
 GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "anon";
 GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."set_order_number"() TO "anon";
+GRANT ALL ON FUNCTION "public"."set_order_number"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."set_order_number"() TO "service_role";
 
 
 
