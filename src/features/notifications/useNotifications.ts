@@ -32,11 +32,11 @@ export function useNotifications() {
     queryFn: async (): Promise<{ data: Notification[]; totalCount: number }> => {
       let query = supabase
         .from("notifications")
-        .select("*, profiles!notifications_user_id_fkey(email)", { count: "exact" });
+        .select("*, profiles!notifications_user_id_fkey(full_name)", { count: "exact" });
 
       // 🔍 Search
       if (search) {
-        query = query.or(`message.ilike.%${search}%,profiles.email.ilike.%${search}%,event.ilike.%${search}%`);
+        query = query.or(`message.ilike.%${search}%,profiles.full_name.ilike.%${search}%,event.ilike.%${search}%`);
       }
 
       // 🔃 Sort (example: created_at-asc, read-desc)

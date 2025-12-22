@@ -17,6 +17,8 @@ const OrderDetailPage = lazy(() => import("./pages/OrderDetailPage"));
 const TransactionsPage = lazy(() => import("./pages/TransactionsPage"));
 const ReferralPage = lazy(() => import("./pages/ReferralPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
+const MembershipPaymentsPage = lazy(() => import("./pages/MembershipPaymentsPage"));
+const PrepayPlansPage = lazy(() => import("./pages/PrepayPlansPage"));
 
 export const router = createBrowserRouter([
   {
@@ -81,6 +83,14 @@ export const router = createBrowserRouter([
           {
             path: "notifications",
             element: <NotificationsPage />,
+          },
+          {
+            path: "membership-payments",
+            element: <MembershipPaymentsPage />,
+          },
+          {
+            path: "prepay-plans",
+            element: <PrepayPlansPage />,
           },
         ],
       },

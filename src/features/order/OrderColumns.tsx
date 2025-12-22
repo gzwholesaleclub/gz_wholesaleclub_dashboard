@@ -1,10 +1,7 @@
 // features/order/OrderColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Trash2, Eye } from "lucide-react";
-import { useDeleteOrder } from "./useOrders";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useState } from "react";
+import { Eye } from "lucide-react";
 import type { Tables } from "../../types/supabase";
 import { formatDateLong } from "@/utils/date";
 import { Link } from "react-router";
@@ -26,12 +23,6 @@ interface OrderActionsProps {
 }
 
 function OrderActions({ order }: OrderActionsProps) {
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const deleteOrder = useDeleteOrder();
-
-  const handleDelete = () => {
-    deleteOrder.mutate(order.id.toString());
-  };
 
   return (
     <>
@@ -46,27 +37,7 @@ function OrderActions({ order }: OrderActionsProps) {
           </Link>
         </Button>
         
-        <Button 
-          variant="ghost" 
-          size="sm"
-          onClick={() => setShowDeleteDialog(true)}
-          className="text-red-600 hover:text-red-700"
-          disabled={deleteOrder.isPending}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
       </div>
-      
-      <ConfirmDialog
-        open={showDeleteDialog}
-        onOpenChange={setShowDeleteDialog}
-        title="Delete Order"
-        description={`Are you sure you want to delete order ${order.id}? This action will mark the order as deleted and can be undone.`}
-        confirmText="Delete"
-        cancelText="Cancel"
-        onConfirm={handleDelete}
-        variant="destructive"
-      />
     </>
   );
 }

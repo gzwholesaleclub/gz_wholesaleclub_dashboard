@@ -4,40 +4,12 @@ where not exists (
   select 1 from storage.buckets where id = 'images'
 );
 
+
+
 CREATE TRIGGER on_auth_user_created
 AFTER INSERT ON auth.users
 FOR EACH ROW
 EXECUTE FUNCTION public.handle_new_user();
-
-CREATE POLICY "Admins can upload images"
-  ON storage.objects
-  FOR INSERT
-  WITH CHECK (
-    bucket_id = 'images' 
-    AND is_admin()
-  );
-
--- Allow admins to view files in images bucket
-CREATE POLICY "Admins can view images"
-  ON storage.objects
-  FOR SELECT
-  USING (
-    bucket_id = 'images' 
-    AND is_admin()
-  );
-
--- Allow admins to update files in images bucket
-CREATE POLICY "Admins can update images"
-  ON storage.objects
-  FOR UPDATE
-  USING (
-    bucket_id = 'images' 
-    AND is_admin()
-  )
-  WITH CHECK (
-    bucket_id = 'images' 
-    AND is_admin()
-  );
 
 -- CREATE OR REPLACE FUNCTION public.is_admin()
 -- RETURNS boolean
@@ -56,6 +28,39 @@ CREATE POLICY "Admins can update images"
 
 -- COMMENT ON FUNCTION public.is_admin()
 -- IS 'Returns true if the current authenticated user has admin role.';
+
+
+-- CREATE POLICY "Admins can upload images"
+--   ON storage.objects
+--   FOR INSERT
+--   WITH CHECK (
+--     bucket_id = 'images' 
+--     AND is_admin()
+--   );
+
+-- -- Allow admins to view files in images bucket
+-- CREATE POLICY "Admins can view images"
+--   ON storage.objects
+--   FOR SELECT
+--   USING (
+--     bucket_id = 'images' 
+--     AND is_admin()
+--   );
+
+-- -- Allow admins to update files in images bucket
+-- CREATE POLICY "Admins can update images"
+--   ON storage.objects
+--   FOR UPDATE
+--   USING (
+--     bucket_id = 'images' 
+--     AND is_admin()
+--   )
+--   WITH CHECK (
+--     bucket_id = 'images' 
+--     AND is_admin()
+--   );
+
+
 
 
 

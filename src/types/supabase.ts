@@ -14,6 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
+      banners: {
+        Row: {
+          created_at: string | null
+          id: string
+          image: string
+          is_active: boolean
+          is_deleted: boolean
+          title: string
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          image: string
+          is_active?: boolean
+          is_deleted?: boolean
+          title: string
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          image?: string
+          is_active?: boolean
+          is_deleted?: boolean
+          title?: string
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       cart_items: {
         Row: {
           created_at: string | null
@@ -51,6 +81,13 @@ export type Database = {
             foreignKeyName: "cart_items_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "cart_items_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
@@ -82,6 +119,49 @@ export type Database = {
           updated_at?: string | null
         }
         Relationships: []
+      }
+      favorites: {
+        Row: {
+          created_at: string | null
+          id: string
+          product_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          product_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          product_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "favorites_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "favorites_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "favorites_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       membership_payments: {
         Row: {
@@ -121,6 +201,13 @@ export type Database = {
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "membership_payments_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
           {
             foreignKeyName: "membership_payments_user_id_fkey"
             columns: ["user_id"]
@@ -169,6 +256,13 @@ export type Database = {
             foreignKeyName: "notifications_order_id_fkey"
             columns: ["order_id"]
             isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["order_id"]
+          },
+          {
+            foreignKeyName: "notifications_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
             referencedRelation: "orders"
             referencedColumns: ["id"]
           },
@@ -178,6 +272,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "prepay_plans"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "notifications_user_id_fkey"
@@ -230,6 +331,13 @@ export type Database = {
             foreignKeyName: "order_alternative_requests_order_id_fkey"
             columns: ["order_id"]
             isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["order_id"]
+          },
+          {
+            foreignKeyName: "order_alternative_requests_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
             referencedRelation: "orders"
             referencedColumns: ["id"]
           },
@@ -239,6 +347,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "order_items"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_alternative_requests_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "order_alternative_requests_requested_by_fkey"
@@ -287,6 +402,13 @@ export type Database = {
           updated_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "order_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["order_id"]
+          },
           {
             foreignKeyName: "order_items_order_id_fkey"
             columns: ["order_id"]
@@ -342,8 +464,22 @@ export type Database = {
             foreignKeyName: "orders_pickup_location_id_fkey"
             columns: ["pickup_location_id"]
             isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "orders_pickup_location_id_fkey"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
             referencedRelation: "pickup_locations"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "orders_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "orders_user_id_fkey"
@@ -384,6 +520,13 @@ export type Database = {
             foreignKeyName: "pickup_locations_agent_user_id_fkey1"
             columns: ["agent_user_id"]
             isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "pickup_locations_agent_user_id_fkey1"
+            columns: ["agent_user_id"]
+            isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
@@ -391,10 +534,10 @@ export type Database = {
       }
       point_transactions: {
         Row: {
-          amount: number
           created_at: string | null
           description: string | null
           id: string
+          point: number
           related_order_id: string | null
           transaction_type:
             | Database["public"]["Enums"]["point_transaction_type"]
@@ -403,10 +546,10 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
-          amount: number
           created_at?: string | null
           description?: string | null
           id?: string
+          point: number
           related_order_id?: string | null
           transaction_type?:
             | Database["public"]["Enums"]["point_transaction_type"]
@@ -415,10 +558,10 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
-          amount?: number
           created_at?: string | null
           description?: string | null
           id?: string
+          point?: number
           related_order_id?: string | null
           transaction_type?:
             | Database["public"]["Enums"]["point_transaction_type"]
@@ -431,8 +574,22 @@ export type Database = {
             foreignKeyName: "point_transactions_related_order_id_fkey"
             columns: ["related_order_id"]
             isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["order_id"]
+          },
+          {
+            foreignKeyName: "point_transactions_related_order_id_fkey"
+            columns: ["related_order_id"]
+            isOneToOne: false
             referencedRelation: "orders"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "point_transactions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "point_transactions_user_id_fkey"
@@ -529,7 +686,61 @@ export type Database = {
             foreignKeyName: "prepay_plans_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "prepay_plans_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      product_offers: {
+        Row: {
+          created_at: string | null
+          end_date: string | null
+          id: string
+          is_active: boolean | null
+          is_deleted: boolean | null
+          offer_type: string
+          offer_value: number
+          product_id: string
+          start_date: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          end_date?: string | null
+          id?: string
+          is_active?: boolean | null
+          is_deleted?: boolean | null
+          offer_type: string
+          offer_value: number
+          product_id: string
+          start_date?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          end_date?: string | null
+          id?: string
+          is_active?: boolean | null
+          is_deleted?: boolean | null
+          offer_type?: string
+          offer_value?: number
+          product_id?: string
+          start_date?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_offers_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
             referencedColumns: ["id"]
           },
         ]
@@ -589,12 +800,18 @@ export type Database = {
       }
       profiles: {
         Row: {
+          address: string | null
           assigned_location_id: string | null
+          blocked: boolean
+          city: string | null
           created_at: string | null
+          date_of_birth: string | null
           email: string | null
           full_name: string | null
+          gender: Database["public"]["Enums"]["gender_type"] | null
           id: string
           is_deleted: boolean | null
+          landmark: string | null
           membership_end_date: string | null
           membership_id: string
           membership_start_date: string | null
@@ -602,20 +819,30 @@ export type Database = {
             | Database["public"]["Enums"]["membership_status"]
             | null
           membership_type: Database["public"]["Enums"]["membership_type"] | null
+          nationality: string | null
+          pincode: string | null
           preferred_language:
             | Database["public"]["Enums"]["language_type"]
             | null
+          referral_code: string | null
           role: Database["public"]["Enums"]["user_role"] | null
+          state: string | null
           total_points: number | null
           updated_at: string | null
         }
         Insert: {
+          address?: string | null
           assigned_location_id?: string | null
+          blocked?: boolean
+          city?: string | null
           created_at?: string | null
+          date_of_birth?: string | null
           email?: string | null
           full_name?: string | null
+          gender?: Database["public"]["Enums"]["gender_type"] | null
           id: string
           is_deleted?: boolean | null
+          landmark?: string | null
           membership_end_date?: string | null
           membership_id?: string
           membership_start_date?: string | null
@@ -625,20 +852,30 @@ export type Database = {
           membership_type?:
             | Database["public"]["Enums"]["membership_type"]
             | null
+          nationality?: string | null
+          pincode?: string | null
           preferred_language?:
             | Database["public"]["Enums"]["language_type"]
             | null
+          referral_code?: string | null
           role?: Database["public"]["Enums"]["user_role"] | null
+          state?: string | null
           total_points?: number | null
           updated_at?: string | null
         }
         Update: {
+          address?: string | null
           assigned_location_id?: string | null
+          blocked?: boolean
+          city?: string | null
           created_at?: string | null
+          date_of_birth?: string | null
           email?: string | null
           full_name?: string | null
+          gender?: Database["public"]["Enums"]["gender_type"] | null
           id?: string
           is_deleted?: boolean | null
+          landmark?: string | null
           membership_end_date?: string | null
           membership_id?: string
           membership_start_date?: string | null
@@ -648,14 +885,25 @@ export type Database = {
           membership_type?:
             | Database["public"]["Enums"]["membership_type"]
             | null
+          nationality?: string | null
+          pincode?: string | null
           preferred_language?:
             | Database["public"]["Enums"]["language_type"]
             | null
+          referral_code?: string | null
           role?: Database["public"]["Enums"]["user_role"] | null
+          state?: string | null
           total_points?: number | null
           updated_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "profiles_assigned_location_id_fkey"
+            columns: ["assigned_location_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["pickup_location_id"]
+          },
           {
             foreignKeyName: "profiles_assigned_location_id_fkey"
             columns: ["assigned_location_id"]
@@ -698,8 +946,22 @@ export type Database = {
             foreignKeyName: "referrals_referee_id_fkey"
             columns: ["referee_id"]
             isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "referrals_referee_id_fkey"
+            columns: ["referee_id"]
+            isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_referrer_id_fkey"
+            columns: ["referrer_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "referrals_referrer_id_fkey"
@@ -712,7 +974,25 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      order_details_view: {
+        Row: {
+          created_at: string | null
+          customer_email: string | null
+          customer_id: string | null
+          customer_name: string | null
+          items: Json | null
+          order_id: string | null
+          order_number: string | null
+          payment_method: Database["public"]["Enums"]["payment_method"] | null
+          pickup_location_address: string | null
+          pickup_location_id: string | null
+          pickup_location_name: string | null
+          status: Database["public"]["Enums"]["order_status"] | null
+          total_amount: number | null
+          total_points_redeemed: number | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       activate_regular_membership: {
@@ -737,6 +1017,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      can_login_as: {
+        Args: { expected_role: string; user_email: string }
+        Returns: boolean
+      }
       create_notification: {
         Args: {
           p_event: Database["public"]["Enums"]["notification_event"]
@@ -748,6 +1032,8 @@ export type Database = {
         Returns: undefined
       }
       generate_order_number: { Args: never; Returns: string }
+      get_admin_dashboard_insights: { Args: never; Returns: Json }
+      get_user_role: { Args: never; Returns: string }
       is_admin: { Args: never; Returns: boolean }
       process_weekly_prepay_bonus: { Args: never; Returns: undefined }
       promote_user_to_agent: {
@@ -757,6 +1043,7 @@ export type Database = {
     }
     Enums: {
       alternative_request_status: "pending" | "resolved"
+      gender_type: "male" | "female"
       language_type: "en" | "fr"
       membership_status: "pending_payment" | "active" | "expired" | "cancelled"
       membership_type: "none" | "regular" | "silver_prepay" | "gold_prepay"
@@ -911,6 +1198,7 @@ export const Constants = {
   public: {
     Enums: {
       alternative_request_status: ["pending", "resolved"],
+      gender_type: ["male", "female"],
       language_type: ["en", "fr"],
       membership_status: ["pending_payment", "active", "expired", "cancelled"],
       membership_type: ["none", "regular", "silver_prepay", "gold_prepay"],

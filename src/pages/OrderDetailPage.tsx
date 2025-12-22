@@ -1,33 +1,33 @@
 import { useParams, Link } from "react-router";
 import { SiteHeader } from "@/components/site-header";
-import { useOrder } from "@/features/order/useOrders";
+import { useOrder, useUpdateOrder } from "@/features/order/useOrders";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   ArrowLeft,
-  ShoppingCart
+  ShoppingCart,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateLong } from "@/utils/date";
-import type { Tables } from "@/types/supabase";
-
-type Order = Tables<"orders">;
-type OrderWithRelations = Order & {
-  profiles?: {
-    full_name: string | null;
-  };
-  pickup_locations?: {
-    name: string;
-    address: string;
-  };
-};
 
 const OrderDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const { data: order, isLoading, error } = useOrder(id);
+  const updateOrder = useUpdateOrder();
 
-  // Type assertion to handle the relations from the query
-  const orderWithRelations = order as OrderWithRelations;
+  const handleCancelOrder = () => {
+    if (order && id) {
+      updateOrder.mutate({
+        id: parseInt(id),
+        updates: {
+          status: 'cancelled'
+        }
+      });
+    }
+  };
+
+  // Check if order can be cancelled (only pending or confirmed orders)
+  const canCancelOrder = order?.status === 'pending' || order?.status === 'confirmed_by_agent';
 
   if (isLoading) {
     return (
@@ -52,7 +52,7 @@ const OrderDetailPage = () => {
     );
   }
 
-  if (error || !orderWithRelations) {
+  if (error || !order) {
     return (
       <>
         <SiteHeader title="Order Details" />
@@ -157,7 +157,7 @@ const OrderDetailPage = () => {
               </div>
 
               <div className="space-y-8">
-                {/* Order Details Card */}
+                {/* Order Details - Single Section with Subsections */}
                 <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
                   <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-indigo-50">
                     <div className="flex items-center justify-between">
@@ -167,112 +167,158 @@ const OrderDetailPage = () => {
                         </div>
                         <div>
                           <h2 className="text-xl font-semibold text-gray-900">
-                            Order Information
+                            Order Details
                           </h2>
                           <p className="mt-1 text-sm text-gray-600">
-                            {orderWithRelations.order_number}
+                            {order.order_number}
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center space-x-2">
-                        <Badge className={getOrderStatusColor(orderWithRelations.status || "")}>
-                          {formatOrderStatus(orderWithRelations.status || "")}
+                        <Badge className={getOrderStatusColor(order.status || "")}>
+                          {formatOrderStatus(order.status || "")}
                         </Badge>
-                        <Badge className={getPaymentMethodColor(orderWithRelations.payment_method || "")}>
-                          {formatPaymentMethod(orderWithRelations.payment_method || "")}
+                        <Badge className={getPaymentMethodColor(order.payment_method || "")}>
+                          {formatPaymentMethod(order.payment_method || "")}
                         </Badge>
                       </div>
                     </div>
                   </div>
 
-                  <div className="px-6 py-5">
-                    <dl className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Customer
-                        </dt>
-                        <dd className="mt-1 text-sm text-gray-900">
-                          {orderWithRelations.profiles?.full_name || "N/A"}
-                        </dd>
+                  <div className="px-6 py-5 space-y-8">
+                    {/* Order Information Subsection */}
+                    <div>
+                      <h3 className="text-lg font-medium text-gray-900 mb-4 pb-2 border-b border-gray-200">Order Information</h3>
+                      <dl className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                        <div>
+                          <dt className="text-sm font-medium text-gray-500">Customer</dt>
+                          <dd className="mt-1 text-sm text-gray-900">
+                            {order.customer_name || "N/A"}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-sm font-medium text-gray-500">Pickup Location</dt>
+                          <dd className="mt-1 text-sm text-gray-900">
+                            {order.pickup_location_name || "N/A"}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-sm font-medium text-gray-500">Payment Method</dt>
+                          <dd className="mt-1">
+                            <Badge className={getPaymentMethodColor(order.payment_method || "")}>
+                              {formatPaymentMethod(order.payment_method || "")}
+                            </Badge>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-sm font-medium text-gray-500">Order Date</dt>
+                          <dd className="mt-1 text-sm text-gray-900">
+                            {formatDateLong(order.created_at || "")}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+
+                    {/* Order Items Subsection */}
+                    <div>
+                      <h3 className="text-lg font-medium text-gray-900 mb-4 pb-2 border-b border-gray-200">Order Items</h3>
+                      {order.items && Array.isArray(order.items) && order.items.length > 0 ? (
+                        <div className="space-y-4">
+                          {(order.items as any[]).map((item: any, index: number) => (
+                            <div key={item.order_item_id || index} className="flex items-center space-x-4 p-4 border border-gray-200 rounded-lg">
+                              <img 
+                                src={item.image_url} 
+                                alt={item.product_name_en || item.product_name_fr || 'Product'}
+                                className="h-16 w-16 object-cover rounded-md"
+                                onError={(e) => {
+                                  e.currentTarget.src = '/placeholder-product.png';
+                                }}
+                              />
+                              <div className="flex-1 min-w-0">
+                                <h4 className="text-sm font-medium text-gray-900 truncate">
+                                  {item.product_name_en || item.product_name_fr || 'Unknown Product'}
+                                </h4>
+                                <p className="text-sm text-gray-500">
+                                  Quantity: {item.quantity}
+                                </p>
+                              </div>
+                              <div className="text-right">
+                                <p className="text-sm font-medium text-gray-900">
+                                  ${item.price_at_purchase ? parseFloat(item.price_at_purchase.toString()).toFixed(2) : '0.00'}
+                                </p>
+                                <p className="text-xs text-gray-500">
+                                  per item
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-center py-8 text-gray-500">
+                          <ShoppingCart className="h-12 w-12 mx-auto mb-3 text-gray-300" />
+                          <p className="text-sm">No items found in this order</p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Billing Summary Subsection */}
+                    <div>
+                      <h3 className="text-lg font-medium text-gray-900 mb-4 pb-2 border-b border-gray-200">Billing Summary</h3>
+                      <div className="bg-gray-50 rounded-lg p-4">
+                        <dl className="space-y-3">
+                          <div className="flex justify-between items-center py-2 border-b border-gray-200">
+                            <dt className="text-sm text-gray-600">Subtotal</dt>
+                            <dd className="text-sm font-medium text-gray-900">
+                              ${order.total_amount ? parseFloat(order.total_amount.toString()).toFixed(2) : '0.00'}
+                            </dd>
+                          </div>
+                          
+                          <div className="flex justify-between items-center py-2 border-b border-gray-200">
+                            <dt className="text-sm text-gray-600">Points Redeemed</dt>
+                            <dd className="text-sm font-medium text-purple-600">
+                              -{order.total_points_redeemed?.toLocaleString() || '0'} pts
+                            </dd>
+                          </div>
+
+                          {/* <div className="flex justify-between items-center py-2 border-b border-gray-200">
+                            <dt className="text-sm text-gray-600">Tax</dt>
+                            <dd className="text-sm font-medium text-gray-900">
+                              $0.00
+                            </dd>
+                          </div>
+
+                          <div className="flex justify-between items-center py-2 border-b border-gray-200">
+                            <dt className="text-sm text-gray-600">Delivery Fee</dt>
+                            <dd className="text-sm font-medium text-gray-900">
+                              $0.00
+                            </dd>
+                          </div> */}
+
+                          <div className="flex justify-between items-center py-3">
+                            <dt className="text-base font-semibold text-gray-900">Total Amount</dt>
+                            <dd className="text-base font-bold text-gray-900 text-lg">
+                              ${order.total_amount ? parseFloat(order.total_amount.toString()).toFixed(2) : '0.00'}
+                            </dd>
+                          </div>
+                        </dl>
                       </div>
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Pickup Location
-                        </dt>
-                        <dd className="mt-1 text-sm text-gray-900">
-                          {orderWithRelations.pickup_locations?.name || "N/A"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Payment Method
-                        </dt>
-                        <dd className="mt-1">
-                          <Badge
-                            className={getPaymentMethodColor(
-                              orderWithRelations.payment_method || ""
-                            )}
-                          >
-                            {formatPaymentMethod(orderWithRelations.payment_method || "")}
-                          </Badge>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Order Date
-                        </dt>
-                        <dd className="mt-1 text-sm text-gray-900">
-                          {formatDateLong(orderWithRelations.created_at || "")}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Total Amount
-                        </dt>
-                        <dd className="mt-1 text-sm text-gray-900 font-semibold">
-                          ${orderWithRelations.total_amount ? parseFloat(orderWithRelations.total_amount.toString()).toFixed(2) : '$0.00'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Points Redeemed
-                        </dt>
-                        <dd className="mt-1 text-sm text-gray-900 font-semibold">
-                          {orderWithRelations.total_points_redeemed?.toLocaleString() || '0'} points
-                        </dd>
-                      </div>
-                    </dl>
+                    </div>
                   </div>
                 </section>
 
-                {/* Order Items Section */}
-                <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-orange-50 to-amber-50">
-                    <div className="flex items-center">
-                      <div className="bg-orange-100 rounded-lg p-3 mr-4">
-                        <ShoppingCart className="h-6 w-6 text-orange-600" />
-                      </div>
-                      <div>
-                        <h2 className="text-xl font-semibold text-gray-900">
-                          Order Items
-                        </h2>
-                        <p className="mt-1 text-sm text-gray-600">
-                          View items included in this order
-                        </p>
-                      </div>
-                    </div>
+                {/* Action Buttons */}
+                {canCancelOrder && (
+                  <div className="flex justify-end space-x-4">
+                    <Button 
+                      variant="destructive" 
+                      onClick={handleCancelOrder}
+                      disabled={updateOrder.isPending}
+                      className="flex items-center"
+                    >
+                      {updateOrder.isPending ? 'Cancelling...' : 'Cancel Order'}
+                    </Button>
                   </div>
-
-                  <div className="px-6 py-6">
-                    <div className="text-center py-8 text-gray-500">
-                      <ShoppingCart className="h-12 w-12 mx-auto mb-3 text-gray-300" />
-                      <p className="text-sm">Order items would be displayed here</p>
-                      <p className="text-xs text-gray-400 mt-1">
-                        Integration with order items table can be added later
-                      </p>
-                    </div>
-                  </div>
-                </section>
+                )}
               </div>
             </div>
           </div>

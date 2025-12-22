@@ -4,7 +4,7 @@ import type { Tables } from "../../types/supabase";
 import { formatDateLong } from "@/utils/date";
 
 type Notification = Tables<"notifications"> & {
-  profiles?: { email: string | null } | null;
+  profiles?: { full_name: string | null } | null;
 };
 
 
@@ -18,11 +18,11 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
     },
   },
   {
-    accessorKey: "profiles.email",
-    header: "User Email",
+    accessorKey: "profiles.full_name",
+    header: "User Name",
     cell: ({ row }) => {
-      const email = row.original.profiles?.email;
-      return email || "N/A";
+      const full_name = row.original.profiles?.full_name;
+      return full_name || "N/A";
     },
   },
   {

@@ -32,7 +32,7 @@ export function usePointTransactions() {
     queryFn: async (): Promise<{ data: PointTransaction[]; totalCount: number }> => {
       let query = supabase
         .from("point_transactions")
-        .select("*, profiles!user_id(email,full_name)", { count: "exact" });
+        .select("*, profiles!user_id(email,full_name),order:orders!related_order_id(order_number)", { count: "exact" });
 
       // 🔍 Search
       if (search) {

@@ -6,6 +6,7 @@ import { formatDateLong } from "@/utils/date";
 
 type PointTransaction = Tables<"point_transactions"> & {
   profiles?: { full_name: string | null } | null;
+  order?:{order_number:string | null}
 };
 
 const getTransactionTypeBadge = (type: string) => {
@@ -38,10 +39,10 @@ export const PointTransactionColumns: ColumnDef<PointTransaction>[] = [
     },
   },
   {
-    accessorKey: "amount",
-    header: "Amount",
+    accessorKey: "point",
+    header: "Points",
     cell: ({ row }) => {
-      const amount = row.getValue("amount") as number;
+      const amount = row.getValue("point") as number;
       return (
         <span className={amount >= 0 ? "text-green-600" : "text-red-600"}>
           {amount >= 0 ? "+" : ""}{amount}
@@ -65,11 +66,11 @@ export const PointTransactionColumns: ColumnDef<PointTransaction>[] = [
     accessorKey: "related_order_id",
     header: "Order ID",
     cell: ({ row }) => {
-      const orderId = row.getValue("related_order_id") as string;
-      return orderId || "N/A";
+      const orderId = row.original.order?.order_number;
+      return orderId || "-";
     },
   },
-    {
+  {
     accessorKey: "created_at",
     header: "Date",
     cell: ({ row }) => {
