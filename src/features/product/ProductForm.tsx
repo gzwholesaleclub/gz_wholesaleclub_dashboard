@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { useCreateProduct, useUpdateProduct, useProduct } from "./useProducts";
 import { useAllCategories } from "../category/useCategories";
+import { useAllBrands } from "../brand/useBrands";
 import type { TablesInsert } from "../../types/supabase";
 import { FieldLabel } from "@/components/ui/field";
 import SingleFileUpload from "@/components/SingleFileUpload";
@@ -32,7 +33,7 @@ const productFormSchema = z.object({
     .min(1, "Product name is required")
     .min(2, "Product name must be at least 2 characters"),
   name_fr: z.string().optional(),
-  brand: z.string().optional(),
+  brand_id: z.string().nullable().optional(),
   price: z
     .number()
     .min(0, "Price must be at least 0")
@@ -65,13 +66,14 @@ export function ProductForm({ children, id }: ProductFormProps) {
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
   const { data: categories } = useAllCategories();
+  const { data: brands } = useAllBrands();
 
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
     defaultValues: {
       name_en: "",
       name_fr: "",
-      brand: "",
+      brand_id: null,
       price: 0,
       stock_quantity: null,
       points_earned: null,
@@ -82,7 +84,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
       ? {
           name_en: productData.name_en || "",
           name_fr: productData.name_fr || "",
-          brand: productData.brand || "",
+          brand_id: productData.brand_id || null,
           price: productData.price || 0,
           stock_quantity: productData.stock_quantity,
           points_earned: productData.points_earned,
@@ -186,7 +188,26 @@ export function ProductForm({ children, id }: ProductFormProps) {
             </div>
             <div>
               <FieldLabel htmlFor="brand">Brand</FieldLabel>
-              <Input {...register("brand")} placeholder="Brand name" />
+              <Select
+                value={watch("brand_id")?.toString() || ""}
+                onValueChange={(value) =>
+                  setValue("brand_id", value || null)
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select a brand" />
+                </SelectTrigger>
+                <SelectContent>
+                  {brands?.map((brand) => (
+                    <SelectItem
+                      key={brand.id}
+                      value={brand.id.toString()}
+                    >
+                      {brand.name_en}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
