@@ -8,7 +8,15 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useState } from "react";
 import type { Tables } from "../../types/supabase";
 
-type Product = Tables<"products">;
+type Product = Tables<"products"> & {
+  categories?: {
+    name_en: string | null;
+    name_fr: string | null;
+  } | null;
+  brands?: {
+    name_en: string | null;
+  } | null;
+};
 
 function ProductActions({ product }: { product: Product }) {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -82,6 +90,7 @@ export const ProductColumns: ColumnDef<Product>[] = [
   {
     accessorKey: "categories.name_en",
     header: "Category",
+    cell: ({ row }) => row.original.categories?.name_en || "-",
   },
   {
     accessorKey: "price",
@@ -93,8 +102,9 @@ export const ProductColumns: ColumnDef<Product>[] = [
     header: "Stock",
   },
   {
-    accessorKey: "brand",
+    accessorKey: "brands.name_en",
     header: "Brand",
+    cell: ({ row }) => row.original.brands?.name_en || "-",
   },
   {
     id: "actions",

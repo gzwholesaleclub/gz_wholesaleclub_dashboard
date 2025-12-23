@@ -44,6 +44,39 @@ export type Database = {
         }
         Relationships: []
       }
+      brands: {
+        Row: {
+          created_at: string | null
+          id: string
+          image: string | null
+          is_active: boolean
+          is_deleted: boolean | null
+          name_en: string
+          name_fr: string
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          image?: string | null
+          is_active?: boolean
+          is_deleted?: boolean | null
+          name_en: string
+          name_fr: string
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          image?: string | null
+          is_active?: boolean
+          is_deleted?: boolean | null
+          name_en?: string
+          name_fr?: string
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       cart_items: {
         Row: {
           created_at: string | null
@@ -97,6 +130,7 @@ export type Database = {
         Row: {
           created_at: string | null
           id: string
+          is_active: boolean
           is_deleted: boolean | null
           name_en: string
           name_fr: string
@@ -105,6 +139,7 @@ export type Database = {
         Insert: {
           created_at?: string | null
           id?: string
+          is_active?: boolean
           is_deleted?: boolean | null
           name_en: string
           name_fr: string
@@ -113,6 +148,7 @@ export type Database = {
         Update: {
           created_at?: string | null
           id?: string
+          is_active?: boolean
           is_deleted?: boolean | null
           name_en?: string
           name_fr?: string
@@ -747,11 +783,12 @@ export type Database = {
       }
       products: {
         Row: {
-          brand: string | null
+          brand_id: string | null
           category_id: string | null
           created_at: string | null
           id: string
           image_url: string | null
+          is_active: boolean
           is_deleted: boolean | null
           name_en: string
           name_fr: string
@@ -761,11 +798,12 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
-          brand?: string | null
+          brand_id?: string | null
           category_id?: string | null
           created_at?: string | null
           id?: string
           image_url?: string | null
+          is_active?: boolean
           is_deleted?: boolean | null
           name_en: string
           name_fr: string
@@ -775,11 +813,12 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
-          brand?: string | null
+          brand_id?: string | null
           category_id?: string | null
           created_at?: string | null
           id?: string
           image_url?: string | null
+          is_active?: boolean
           is_deleted?: boolean | null
           name_en?: string
           name_fr?: string
@@ -789,6 +828,13 @@ export type Database = {
           updated_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "products_brand_id_fkey"
+            columns: ["brand_id"]
+            isOneToOne: false
+            referencedRelation: "brands"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "products_category_id_fkey"
             columns: ["category_id"]

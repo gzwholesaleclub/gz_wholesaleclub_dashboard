@@ -1235,7 +1235,6 @@ CREATE POLICY "Admin can view all pickup locations" ON "public"."pickup_location
 CREATE POLICY "Admins read all profiles" ON "public"."profiles" FOR SELECT USING ("public"."is_admin"());
 
 
-
 CREATE POLICY "Admins update all profiles" ON "public"."profiles" FOR UPDATE USING ("public"."is_admin"());
 
 

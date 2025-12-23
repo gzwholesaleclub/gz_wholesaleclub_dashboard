@@ -8,6 +8,9 @@ const LoginPage = lazy(() => import("./pages/LoginPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const ProductsPage = lazy(() => import("./pages/ProductsPage"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage"));
+const BannersPage = lazy(() => import("./pages/BannersPage"));
+const ProductOffersPage = lazy(() => import("./pages/ProductOffersPage"));
+const BrandsPage = lazy(() => import("./pages/BrandsPage"));
 const CustomersPage = lazy(() => import("./pages/CustomersPage"));
 const CustomerDetailPage = lazy(() => import("./pages/CustomerDetailPage"));
 const AgentsPage = lazy(() => import("./pages/AgentsPage"));
@@ -47,6 +50,18 @@ export const router = createBrowserRouter([
           {
             path: "categories",
             element: <CategoriesPage />,
+          },
+          {
+            path: "banners",
+            element: <BannersPage />,
+          },
+          {
+            path: "product-offers",
+            element: <ProductOffersPage />,
+          },
+          {
+            path: "brands",
+            element: <BrandsPage />,
           },
           {
             path: "customers",

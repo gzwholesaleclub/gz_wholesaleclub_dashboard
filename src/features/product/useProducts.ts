@@ -14,6 +14,15 @@ import type {
 /* 🧠 TYPES (FROM SUPABASE GENERATED TYPES)          */
 /* ------------------------------------------------- */
 type Product = Tables<"products">;
+type ProductWithRelations = Product & {
+  categories?: {
+    name_en: string | null;
+    name_fr: string | null;
+  } | null;
+  brands?: {
+    name_en: string | null;
+  } | null;
+};
 type ProductInsert = TablesInsert<"products">;
 type ProductUpdate = TablesUpdate<"products">;
 
@@ -30,10 +39,10 @@ export function useProducts() {
 
   return useQuery({
     queryKey: ["products", page, PAGE_SIZE, search, category, sort],
-    queryFn: async (): Promise<{ data: Product[]; totalCount: number }> => {
+    queryFn: async (): Promise<{ data: ProductWithRelations[]; totalCount: number }> => {
       let query = supabase
         .from("products")
-        .select("*,categories(name_en,name_fr)", { count: "exact" })
+        .select("*,categories(name_en,name_fr),brands(name_en)", { count: "exact" })
         .eq("is_deleted", false);
 
       // 🔍 Search

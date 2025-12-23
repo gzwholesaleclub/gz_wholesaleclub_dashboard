@@ -3,6 +3,7 @@ import {
   IconDashboard,
   IconPackage,
   IconCategory,
+  IconPhoto,
   IconMapPin,
   IconReceipt,
   IconUsers,
@@ -43,6 +44,21 @@ const data = {
       title: "Categories",
       url: "/dashboard/categories",
       icon: IconCategory,
+    },
+    {
+      title: "Brands",
+      url: "/dashboard/brands",
+      icon: IconCategory,
+    },
+    {
+      title: "Banners",
+      url: "/dashboard/banners",
+      icon: IconPhoto,
+    },
+    {
+      title: "Product Offers",
+      url: "/dashboard/product-offers",
+      icon: IconReceipt,
     },
     {
       title: "Customers",
