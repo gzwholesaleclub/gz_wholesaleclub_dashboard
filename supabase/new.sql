@@ -57,75 +57,74 @@ $$;
 
 
 
-CREATE OR REPLACE FUNCTION public.deduct_stock_on_confirm()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  r RECORD;
-BEGIN
-  IF NEW.status = 'confirmed_by_agent'
-     AND OLD.status IS DISTINCT FROM NEW.status THEN
 
-    FOR r IN
-      SELECT product_id, quantity
-      FROM order_items
-      WHERE order_id = NEW.id
-        AND removed_by_agent = false
-    LOOP
-      UPDATE products
-      SET stock_quantity = stock_quantity - r.quantity
-      WHERE id = r.product_id
-        AND stock_quantity >= r.quantity;
-    END LOOP;
 
-  END IF;
 
-  RETURN NEW;
-END;
+
+
+create or replace function public.cancel_prepay_plan(p_plan_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid;
+  v_total_deposited numeric := 0;
+  v_points_used integer := 0;
+  v_used_value numeric := 0;
+  v_refund numeric := 0;
+begin
+  -- Lock plan
+  select user_id
+  into v_user_id
+  from prepay_plans
+  where id = p_plan_id
+    and status = 'active'
+  for update;
+
+  if not found then
+    raise exception 'Active plan not found';
+  end if;
+
+  -- Total deposited
+  select coalesce(sum(amount), 0)
+  into v_total_deposited
+  from prepay_payments
+  where prepay_plan_id = p_plan_id
+    and status = 'success';
+
+  -- Points already used
+  select coalesce(points_used, 0)
+  into v_points_used
+  from profiles
+  where id = v_user_id;
+
+  -- Convert used points to money
+  v_used_value := v_points_used / 100.0;
+
+  -- Calculate refund
+  v_refund := greatest(v_total_deposited - v_used_value, 0);
+
+  -- Zero out points
+  update profiles
+  set points = 0
+  where id = v_user_id;
+
+  -- Cancel plan
+  update prepay_plans
+  set
+    status = 'cancelled',
+    cancelled_at = now(),
+    refund_amount = v_refund
+  where id = p_plan_id;
+
+  return jsonb_build_object(
+    'status', 'cancelled',
+    'total_deposited', v_total_deposited,
+    'points_used', v_points_used,
+    'used_value', v_used_value,
+    'refund_amount', v_refund
+  );
+end;
 $$;
-
-CREATE TRIGGER trg_deduct_stock_on_confirm
-AFTER UPDATE OF status ON public.orders
-FOR EACH ROW
-EXECUTE FUNCTION public.deduct_stock_on_confirm();
-
-
-
-
-CREATE OR REPLACE FUNCTION public.rollback_stock_on_order_cancel()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  r RECORD;
-BEGIN
-  -- Run only when status changes to cancelled
-  IF NEW.status = 'cancelled'
-     AND OLD.status IS DISTINCT FROM NEW.status THEN
-
-    FOR r IN
-      SELECT
-        oi.product_id,
-        oi.quantity
-      FROM order_items oi
-      WHERE oi.order_id = NEW.id
-        AND oi.removed_by_agent = false
-    LOOP
-      UPDATE products
-      SET stock_quantity = stock_quantity + r.quantity
-      WHERE id = r.product_id;
-    END LOOP;
-
-  END IF;
-
-  RETURN NEW;
-END;
-$$;
-
-
-CREATE TRIGGER trg_rollback_stock_on_cancel
-AFTER UPDATE OF status ON public.orders
-FOR EACH ROW
-EXECUTE FUNCTION public.rollback_stock_on_order_cancel();
-

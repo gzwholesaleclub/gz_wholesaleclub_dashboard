@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import type { Tables } from "../../types/supabase";
 import { formatDateLong } from "@/utils/date";
 import { Check, X } from "lucide-react";
+import { formatUSD } from "@/utils/currency";
 
 type MembershipPayment = Tables<"membership_payments"> & {
   profiles?: { full_name: string | null } | null;
@@ -45,8 +46,7 @@ export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
     header: "Amount",
     cell: ({ row }) => {
       const amount = row.getValue("amount") as number;
-      const currency = row.original.currency || "USD";
-      return `${currency} ${amount.toFixed(2)}`;
+      return formatUSD(amount);
     },
   },
   {

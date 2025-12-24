@@ -124,7 +124,6 @@ export function useUpdateOrder() {
         .from("orders")
         .update(updates)
         .eq("id", id)
-        .eq("is_deleted", false)
         .select()
         .maybeSingle();
 

@@ -70,8 +70,8 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
         product_id: offer.product_id ?? "",
         offer_type: offer.offer_type ?? "percentage",
         offer_value: offer.offer_value ?? 0,
-        start_date: offer.start_date ?? null,
-        end_date: offer.end_date ?? null,
+        start_date: offer.start_date ? new Date(offer.start_date).toISOString().split('T')[0] : null,
+        end_date: offer.end_date ? new Date(offer.end_date).toISOString().split('T')[0] : null,
         is_active: offer.is_active ?? true,
       });
     }

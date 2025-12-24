@@ -57,7 +57,7 @@ export function ProductTableToolbar({ onRefetch, isLoading = false }: ProductTab
       </Select>
 
       <Select
-        value={params.get("sort") || "name-asc"}
+        value={params.get("sort") || "name_en-asc"}
         onValueChange={(value) => {
           setParams(prev => {
             prev.set("sort", value);
@@ -70,8 +70,8 @@ export function ProductTableToolbar({ onRefetch, isLoading = false }: ProductTab
           <SelectValue placeholder="Sort by" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="name-asc">Name (A-Z)</SelectItem>
-          <SelectItem value="name-desc">Name (Z-A)</SelectItem>
+          <SelectItem value="name_en-asc">Name (A-Z)</SelectItem>
+          <SelectItem value="name_en-desc">Name (Z-A)</SelectItem>
           <SelectItem value="created_at-asc">Created (Earliest)</SelectItem>
           <SelectItem value="created_at-desc">Created (Latest)</SelectItem>
           <SelectItem value="price-asc">Price (Low to High)</SelectItem>

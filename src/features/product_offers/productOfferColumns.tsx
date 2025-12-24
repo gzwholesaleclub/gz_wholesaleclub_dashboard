@@ -8,6 +8,7 @@ import type { Tables } from "../../types/supabase";
 import { ProductOfferForm } from "./ProductOfferForm";
 import { useDeleteProductOffer } from "./useProductOffers";
 import { formatDateLong } from "@/utils/date";
+import { formatUSD } from "@/utils/currency";
 
 type ProductOffer = Tables<"product_offers"> & {
   products?: Tables<"products"> | null;
@@ -71,19 +72,51 @@ export const ProductOfferColumns: ColumnDef<ProductOffer>[] = [
     },
   },
   {
-    id: "offer",
-    header: "Offer",
+    accessorKey: "offer_type",
+    header: "Discount Type",
+    cell: ({ row }) => {
+      const offer = row.original;
+      return (
+        <div className="font-medium capitalize">
+          {offer.offer_type}
+        </div>
+      );
+    },
+  },
+  {
+    accessorKey: "offer_value",
+    header: "Discount Value",
     cell: ({ row }) => {
       const offer = row.original;
       const suffix = offer.offer_type === "percentage" ? "%" : "";
       return (
+        <div className="font-medium">
+          {offer.offer_type === "percentage" ? offer.offer_value : formatUSD(offer.offer_value)}
+          {suffix}
+        </div>
+      );
+    },
+  },
+  {
+    accessorKey: "start_date",
+    header: "Start Date",
+    cell: ({ row }) => {
+      const offer = row.original;
+      return (
         <div>
-          <div className="font-medium">
-            {offer.offer_type} {offer.offer_value}{suffix}
-          </div>
-          <div className="text-sm text-gray-500">
-            {offer.start_date ? formatDateLong(offer.start_date) : "-"} → {offer.end_date ? formatDateLong(offer.end_date) : "-"}
-          </div>
+          {offer.start_date ? formatDateLong(offer.start_date) : "-"}
+        </div>
+      );
+    },
+  },
+  {
+    accessorKey: "end_date",
+    header: "Expiry Date",
+    cell: ({ row }) => {
+      const offer = row.original;
+      return (
+        <div>
+          {offer.end_date ? formatDateLong(offer.end_date) : "-"}
         </div>
       );
     },

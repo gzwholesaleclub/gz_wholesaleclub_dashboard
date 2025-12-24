@@ -636,6 +636,33 @@ export type Database = {
           },
         ]
       }
+      prepay_bonus_schedule: {
+        Row: {
+          created_at: string | null
+          id: string
+          plan_type: string
+          remaining_bonus_value: number
+          week_number: number
+          weekly_amount: number
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          plan_type: string
+          remaining_bonus_value: number
+          week_number: number
+          weekly_amount: number
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          plan_type?: string
+          remaining_bonus_value?: number
+          week_number?: number
+          weekly_amount?: number
+        }
+        Relationships: []
+      }
       prepay_payments: {
         Row: {
           amount: number
@@ -643,10 +670,11 @@ export type Database = {
           deposit_date: string
           id: string
           payment_provider: string | null
-          prepay_plan_id: string | null
-          processed: boolean | null
+          points_credited: boolean
+          points_credited_at: string | null
+          prepay_plan_id: string
           provider_reference: string | null
-          status: Database["public"]["Enums"]["payment_status"] | null
+          status: Database["public"]["Enums"]["payment_status"]
           updated_at: string | null
         }
         Insert: {
@@ -655,10 +683,11 @@ export type Database = {
           deposit_date: string
           id?: string
           payment_provider?: string | null
-          prepay_plan_id?: string | null
-          processed?: boolean | null
+          points_credited?: boolean
+          points_credited_at?: string | null
+          prepay_plan_id: string
           provider_reference?: string | null
-          status?: Database["public"]["Enums"]["payment_status"] | null
+          status?: Database["public"]["Enums"]["payment_status"]
           updated_at?: string | null
         }
         Update: {
@@ -667,10 +696,11 @@ export type Database = {
           deposit_date?: string
           id?: string
           payment_provider?: string | null
-          prepay_plan_id?: string | null
-          processed?: boolean | null
+          points_credited?: boolean
+          points_credited_at?: string | null
+          prepay_plan_id?: string
           provider_reference?: string | null
-          status?: Database["public"]["Enums"]["payment_status"] | null
+          status?: Database["public"]["Enums"]["payment_status"]
           updated_at?: string | null
         }
         Relationships: [
@@ -686,36 +716,39 @@ export type Database = {
       prepay_plans: {
         Row: {
           created_at: string | null
+          end_date: string | null
           id: string
-          next_deposit_date: string | null
-          plan_type: Database["public"]["Enums"]["prepay_plan_type"] | null
-          start_date: string | null
-          status: Database["public"]["Enums"]["prepay_status"] | null
+          next_deposit_date: string
+          plan_type: Database["public"]["Enums"]["prepay_plan_type"]
+          start_date: string
+          status: Database["public"]["Enums"]["prepay_status"]
           updated_at: string | null
-          user_id: string | null
-          weekly_deposit_amount: number | null
+          user_id: string
+          weekly_deposit_amount: number
         }
         Insert: {
           created_at?: string | null
+          end_date?: string | null
           id?: string
-          next_deposit_date?: string | null
-          plan_type?: Database["public"]["Enums"]["prepay_plan_type"] | null
-          start_date?: string | null
-          status?: Database["public"]["Enums"]["prepay_status"] | null
+          next_deposit_date: string
+          plan_type: Database["public"]["Enums"]["prepay_plan_type"]
+          start_date: string
+          status?: Database["public"]["Enums"]["prepay_status"]
           updated_at?: string | null
-          user_id?: string | null
-          weekly_deposit_amount?: number | null
+          user_id: string
+          weekly_deposit_amount: number
         }
         Update: {
           created_at?: string | null
+          end_date?: string | null
           id?: string
-          next_deposit_date?: string | null
-          plan_type?: Database["public"]["Enums"]["prepay_plan_type"] | null
-          start_date?: string | null
-          status?: Database["public"]["Enums"]["prepay_status"] | null
+          next_deposit_date?: string
+          plan_type?: Database["public"]["Enums"]["prepay_plan_type"]
+          start_date?: string
+          status?: Database["public"]["Enums"]["prepay_status"]
           updated_at?: string | null
-          user_id?: string | null
-          weekly_deposit_amount?: number | null
+          user_id?: string
+          weekly_deposit_amount?: number
         }
         Relationships: [
           {

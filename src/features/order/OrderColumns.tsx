@@ -5,6 +5,7 @@ import { Eye } from "lucide-react";
 import type { Tables } from "../../types/supabase";
 import { formatDateLong } from "@/utils/date";
 import { Link } from "react-router";
+import { formatUSD } from "@/utils/currency";
 
 type Order = Tables<"orders">;
 type OrderWithRelations = Order & {
@@ -126,7 +127,7 @@ export const OrderColumns: ColumnDef<OrderWithRelations>[] = [
       const amount = row.original.total_amount;
       return (
         <span className="text-sm font-medium">
-          ${amount ? `${parseFloat(amount.toString()).toFixed(2)}` : '$0.00'}
+          {amount ? formatUSD(amount) : '0.00'}
         </span>
       );
     },
