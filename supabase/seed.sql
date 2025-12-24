@@ -85,6 +85,27 @@ values
   ('Personal Care', 'Soins personnels'),
   ('Snacks', 'Collations');
 
+insert into public.brands (
+  name_en,
+  name_fr,
+  image,
+  is_active,
+  is_deleted
+)
+values
+  ('India Gate', 'India Gate', null, true, false),
+  ('Aashirvaad', 'Aashirvaad', null, true, false),
+  ('Coca-Cola', 'Coca-Cola', null, true, false),
+  ('Tropicana', 'Tropicana', null, true, false),
+  ('Vim', 'Vim', null, true, false),
+  ('Lizol', 'Lizol', null, true, false),
+  ('Head & Shoulders', 'Head & Shoulders', null, true, false),
+  ('Dove', 'Dove', null, true, false),
+  ('Lays', 'Lay’s', null, true, false),
+  ('Britannia', 'Britannia', null, true, false);
+
+
+
 -- =========================================================
 -- 2. PRODUCTS (LINKED VIA CATEGORY NAME)
 -- =========================================================

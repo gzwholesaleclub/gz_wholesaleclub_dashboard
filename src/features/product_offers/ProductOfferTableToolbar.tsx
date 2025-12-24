@@ -51,8 +51,6 @@ export function ProductOfferTableToolbar({
         <SelectContent>
           <SelectItem value="created_at-desc">Newest</SelectItem>
           <SelectItem value="created_at-asc">Oldest</SelectItem>
-          <SelectItem value="offer_value-desc">Value (High-Low)</SelectItem>
-          <SelectItem value="offer_value-asc">Value (Low-High)</SelectItem>
         </SelectContent>
       </Select>
 

@@ -103,6 +103,20 @@ export const CustomerColumns: ColumnDef<Customer>[] = [
     ),
   },
   {
+    accessorKey: "blocked",
+    header: "Account Status",
+    cell: ({ row }) => {
+      const blocked = row.original.blocked;
+      return (
+        <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+          blocked ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'
+        }`}>
+          {blocked ? 'Blocked' : 'Active'}
+        </span>
+      );
+    },
+  },
+  {
     accessorKey: "preferred_language",
     header: "Language",
     cell: ({ row }) => {

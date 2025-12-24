@@ -61,6 +61,9 @@ export function useProducts() {
         query = query.order(field, {
           ascending: direction === "asc",
         });
+      } else {
+        // Default sort by name A-Z
+        query = query.order("name_en", { ascending: true });
       }
 
       // 📄 Pagination

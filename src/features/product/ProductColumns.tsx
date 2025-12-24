@@ -7,6 +7,7 @@ import { useDeleteProduct } from "./useProducts";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useState } from "react";
 import type { Tables } from "../../types/supabase";
+import { formatUSD } from "@/utils/currency";
 
 type Product = Tables<"products"> & {
   categories?: {
@@ -95,7 +96,7 @@ export const ProductColumns: ColumnDef<Product>[] = [
   {
     accessorKey: "price",
     header: "Price",
-    cell: ({ row }) => `$${row.original.price.toFixed(2)}`,
+    cell: ({ row }) => formatUSD(row.original.price),
   },
   {
     accessorKey: "stock_quantity",

@@ -1,7 +1,10 @@
 import { type ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
+import { Link } from "react-router";
 import type { Tables } from "../../types/supabase";
 import { formatDateLong } from "@/utils/date";
+import { formatUSD } from "@/utils/currency";
+import { Eye } from "lucide-react";
 
 type PrepayPlan = Tables<"prepay_plans"> & {
   profiles?: { full_name: string | null } | null;
@@ -47,7 +50,14 @@ export const PrepayPlanColumns: ColumnDef<PrepayPlan>[] = [
     header: "Customer Name",
     cell: ({ row }) => {
       const fullName = row.original.profiles?.full_name;
-      return fullName || "-";
+      return (
+        <Link
+          to={`/dashboard/prepay-plans/${row.original.id}`}
+          className="text-primary hover:underline"
+        >
+          {fullName || "-"}
+        </Link>
+      );
     },
   },
   {
@@ -63,7 +73,7 @@ export const PrepayPlanColumns: ColumnDef<PrepayPlan>[] = [
     header: "Weekly Deposit",
     cell: ({ row }) => {
       const amount = row.getValue("weekly_deposit_amount") as number;
-      return `$${amount.toFixed(2)}`;
+      return formatUSD(amount);
     },
   },
   {
@@ -72,6 +82,20 @@ export const PrepayPlanColumns: ColumnDef<PrepayPlan>[] = [
     cell: ({ row }) => {
       const status = row.getValue("status") as string;
       return getPlanStatusBadge(status);
+    },
+  },
+  {
+    id: "actions",
+    header: "Actions",
+    cell: ({ row }) => {
+      return (
+        <Link
+          to={`/dashboard/prepay-plans/${row.original.id}`}
+          className="text-primary hover:underline inline-flex items-center gap-1"
+        >
+          <Eye className="h-4 w-4" />
+        </Link>
+      );
     },
   }
 ];

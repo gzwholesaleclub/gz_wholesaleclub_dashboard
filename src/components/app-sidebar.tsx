@@ -3,6 +3,7 @@ import {
   IconDashboard,
   IconPackage,
   IconCategory,
+  IconTag,
   IconPhoto,
   IconMapPin,
   IconReceipt,
@@ -10,7 +11,7 @@ import {
   IconShoppingCart,
   IconBell,
   IconUserPlus,
-  IconCreditCard,
+  IconCoins,
 } from "@tabler/icons-react"
 
 import { NavMain } from "@/components/nav-main"
@@ -29,82 +30,112 @@ const data = {
     email: "admin@example.com",
     avatar: "/avatars/shadcn.jpg",
   },
-  navMain: [
+  navGroups: [
     {
-      title: "Dashboard",
-      url: "/dashboard/home",
-      icon: IconDashboard,
-    },
-    {
-      title: "Products",
-      url: "/dashboard/products",
-      icon: IconPackage,
-    },
-    {
-      title: "Categories",
-      url: "/dashboard/categories",
-      icon: IconCategory,
+      heading: "MAIN",
+      items: [
+        {
+          title: "Dashboard",
+          url: "/dashboard/home",
+          icon: IconDashboard,
+        },
+      ],
     },
     {
-      title: "Brands",
-      url: "/dashboard/brands",
-      icon: IconCategory,
+      heading: "CATALOG",
+      items: [
+        {
+          title: "Products",
+          url: "/dashboard/products",
+          icon: IconPackage,
+        },
+        {
+          title: "Categories",
+          url: "/dashboard/categories",
+          icon: IconCategory,
+        },
+        {
+          title: "Brands",
+          url: "/dashboard/brands",
+          icon: IconTag,
+        },
+        {
+          title: "Banners",
+          url: "/dashboard/banners",
+          icon: IconPhoto,
+        },
+        {
+          title: "Product Offers",
+          url: "/dashboard/product-offers",
+          icon: IconReceipt,
+        },
+      ],
     },
     {
-      title: "Banners",
-      url: "/dashboard/banners",
-      icon: IconPhoto,
+      heading: "USERS",
+      items: [
+        {
+          title: "Customers",
+          url: "/dashboard/customers",
+          icon: IconUsers,
+        },
+        {
+          title: "Agents",
+          url: "/dashboard/agents",
+          icon: IconUsers,
+        },
+      ],
     },
     {
-      title: "Product Offers",
-      url: "/dashboard/product-offers",
-      icon: IconReceipt,
+      heading: "OPERATIONS",
+      items: [
+        {
+          title: "Pickup Locations",
+          url: "/dashboard/pickup-locations",
+          icon: IconMapPin,
+        },
+        {
+          title: "Orders",
+          url: "/dashboard/orders",
+          icon: IconShoppingCart,
+        },
+        {
+          title: "Point Transactions",
+          url: "/dashboard/point-transactions",
+          icon: IconReceipt,
+        },
+      ],
     },
     {
-      title: "Customers",
-      url: "/dashboard/customers",
-      icon: IconUsers,
+      heading: "MARKETING",
+      items: [
+        {
+          title: "Referrals",
+          url: "/dashboard/referrals",
+          icon: IconUserPlus,
+        },
+        {
+          title: "Notifications",
+          url: "/dashboard/notifications",
+          icon: IconBell,
+        },
+      ],
     },
     {
-      title: "Agents",
-      url: "/dashboard/agents",
-      icon: IconUsers,
+      heading: "FINANCIAL",
+      items: [
+        {
+          title: "Membership Payments",
+          url: "/dashboard/membership-payments",
+          icon: IconReceipt,
+        },
+        {
+          title: "Prepay Plans",
+          url: "/dashboard/prepay-plans",
+          icon: IconCoins,
+        },
+      ],
     },
-     {
-      title: "Pickup Locations",
-      url: "/dashboard/pickup-locations",
-      icon: IconMapPin,
-    },
-     {
-      title: "Orders",
-      url: "/dashboard/orders",
-      icon: IconShoppingCart,
-    },
-     {
-      title: "Point Transactions",
-      url: "/dashboard/point-transactions",
-      icon: IconReceipt,
-    },
-    {
-      title: "Referrals",
-      url: "/dashboard/referrals",
-      icon: IconUserPlus,
-    },
-    {
-      title: "Notifications",
-      url: "/dashboard/notifications",
-      icon: IconBell,
-    },
-    {
-      title: "Membership Payments",
-      url: "/dashboard/membership-payments",
-      icon: IconCreditCard,
-    },
-    {
-      title: "Prepay Plans",
-      url: "/dashboard/prepay-plans",
-      icon: IconCreditCard,
-    }
   ]
 }
 
@@ -121,7 +152,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={data.navMain} />
+        <NavMain groups={data.navGroups} />
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={data.user} />

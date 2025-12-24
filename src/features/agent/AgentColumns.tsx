@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Edit, Ban, UserCheck } from "lucide-react";
 import { AgentForm } from "./AgentForm";
 import { useBlockUnblockUser } from "@/features/auth/useBlockUnblockUser";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useState } from "react";
 import type { Tables } from "../../types/supabase";
 
 type Agent = Tables<"profiles"> & {
@@ -12,12 +14,18 @@ type Agent = Tables<"profiles"> & {
 
 function AgentActions({ agent }: { agent: Agent }) {
   const blockUnblockUser = useBlockUnblockUser();
+  const [showBlockDialog, setShowBlockDialog] = useState(false);
 
   const handleToggleBlock = () => {
     blockUnblockUser.mutate({
       user_id: agent.id,
       action: (agent as any).blocked ? 'unblock' : 'block'
     });
+  };
+
+  const handleConfirmBlock = () => {
+    handleToggleBlock();
+    setShowBlockDialog(false);
   };
 
   return (
@@ -31,7 +39,7 @@ function AgentActions({ agent }: { agent: Agent }) {
         <Button 
           variant="outline" 
           size="sm"
-          onClick={handleToggleBlock} 
+          onClick={() => setShowBlockDialog(true)} 
           disabled={blockUnblockUser.isPending}
           className={(agent as any).blocked ? "bg-green-100 text-green-800 hover:bg-green-200" : "bg-red-100 text-red-800 hover:bg-red-200"}
         >
@@ -46,6 +54,17 @@ function AgentActions({ agent }: { agent: Agent }) {
           }
         </Button>
       </div>
+      
+      <ConfirmDialog
+        open={showBlockDialog}
+        onOpenChange={setShowBlockDialog}
+        title={(agent as any).blocked ? "Unblock Agent" : "Block Agent"}
+        description={`Are you sure you want to ${(agent as any).blocked ? "unblock" : "block"} "${agent.full_name}"? ${(agent as any).blocked ? "This will restore their access to the application." : "This will prevent them from accessing the application."}`}
+        confirmText={(agent as any).blocked ? "Unblock" : "Block"}
+        cancelText="Cancel"
+        onConfirm={handleConfirmBlock}
+        variant={(agent as any).blocked ? "default" : "destructive"}
+      />
     </>
   );
 }

@@ -5,6 +5,8 @@ import { CustomerForm } from "@/features/customer/CustomerForm";
 import { useBlockUnblockUser } from "@/features/auth/useBlockUnblockUser";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useState } from "react";
 import {
   ArrowLeft,
   Edit,
@@ -36,6 +38,7 @@ const CustomerDetailPage = () => {
   const { data: pointTransactionsData, isLoading: pointTransactionsLoading } =
     usePointTransactions();
   const blockUnblockUser = useBlockUnblockUser();
+  const [showBlockDialog, setShowBlockDialog] = useState(false);
 
   const handleToggleBlock = () => {
     if (customer && id) {
@@ -44,6 +47,11 @@ const CustomerDetailPage = () => {
         action: (customer as any).blocked ? "unblock" : "block",
       });
     }
+  };
+
+  const handleConfirmBlock = () => {
+    handleToggleBlock();
+    setShowBlockDialog(false);
   };
 
   if (isLoading) {
@@ -191,7 +199,7 @@ const CustomerDetailPage = () => {
                     variant={
                       (customer as any).blocked ? "default" : "destructive"
                     }
-                    onClick={handleToggleBlock}
+                    onClick={() => setShowBlockDialog(true)}
                     disabled={blockUnblockUser.isPending}
                     className={
                       (customer as any).blocked
@@ -215,25 +223,20 @@ const CustomerDetailPage = () => {
                 </div>
               </div>
 
-              <div className="space-y-8">
-                {/* Customer Details Card */}
-                <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-indigo-50">
-                    <div className="flex items-center">
-                      <div className="bg-blue-100 rounded-lg p-3 mr-4">
-                        <User className="h-6 w-6 text-blue-600" />
-                      </div>
-                      <div>
-                        <h2 className="text-xl font-semibold text-gray-900">
-                          Customer Information
-                        </h2>
-                        <p className="mt-1 text-sm text-gray-600">
-                          Membership ID: {customer.membership_id || "N/A"}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+              <ConfirmDialog
+                open={showBlockDialog}
+                onOpenChange={setShowBlockDialog}
+                title={(customer as any).blocked ? "Unblock User" : "Block User"}
+                description={`Are you sure you want to ${(customer as any).blocked ? "unblock" : "block"} "${customer.full_name}"? ${(customer as any).blocked ? "This will restore their access to the application." : "This will prevent them from accessing the application."}`}
+                confirmText={(customer as any).blocked ? "Unblock" : "Block"}
+                cancelText="Cancel"
+                onConfirm={handleConfirmBlock}
+                variant={(customer as any).blocked ? "default" : "destructive"}
+              />
 
+              <div className="space-y-8">
+                {/* App-Specific Information Section */}
+                <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
                   <div className="px-6 py-5">
                     <dl className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
                       <div>
@@ -254,10 +257,10 @@ const CustomerDetailPage = () => {
                       </div>
                       <div>
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Referral Code
+                          Membership ID
                         </dt>
                         <dd className="mt-1 text-sm font-bold text-gray-900">
-                          {customer.referral_code || "N/A"}
+                          {customer.membership_id || "N/A"}
                         </dd>
                       </div>
                       <div>
@@ -300,7 +303,6 @@ const CustomerDetailPage = () => {
                           </Badge>
                         </dd>
                       </div>
-
                       <div>
                         <dt className="text-sm font-medium text-gray-500">
                           Account Status
@@ -334,6 +336,37 @@ const CustomerDetailPage = () => {
                         </dd>
                       </div>
                       <div>
+                        <dt className="text-sm font-medium text-gray-500">
+                          Created At
+                        </dt>
+                        <dd className="mt-1 text-sm text-gray-900">
+                          {formatDateLong(customer.created_at)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+                {/* Personal Information Section */}
+                <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-indigo-50">
+                    <div className="flex items-center">
+                      <div className="bg-blue-100 rounded-lg p-3 mr-4">
+                        <User className="h-6 w-6 text-blue-600" />
+                      </div>
+                      <div>
+                        <h2 className="text-xl font-semibold text-gray-900">
+                          Personal Information
+                        </h2>
+                        <p className="mt-1 text-sm text-gray-600">
+                          Basic customer details and contact information
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="px-6 py-5">
+                    <dl className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                      <div>
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Date of Birth
                         </dt>
@@ -363,6 +396,14 @@ const CustomerDetailPage = () => {
                         </dt>
                         <dd className="mt-1 text-sm text-gray-900">
                           {customer.preferred_language || "N/A"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Referral Code
+                        </dt>
+                        <dd className="mt-1 text-sm font-bold text-gray-900">
+                          {customer.referral_code || "N/A"}
                         </dd>
                       </div>
                       <div className="sm:col-span-2">
@@ -395,14 +436,6 @@ const CustomerDetailPage = () => {
                           ) : (
                             "N/A"
                           )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500">
-                          Created At
-                        </dt>
-                        <dd className="mt-1 text-sm text-gray-900">
-                          {formatDateLong(customer.created_at)}
                         </dd>
                       </div>
                     </dl>

@@ -3,27 +3,37 @@ import { SiteHeader } from "@/components/site-header";
 import { useOrder, useUpdateOrder } from "@/features/order/useOrders";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useState } from "react";
 import {
   ArrowLeft,
   ShoppingCart,
+  X,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateLong } from "@/utils/date";
+import { formatUSD } from "@/utils/currency";
 
 const OrderDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const { data: order, isLoading, error } = useOrder(id);
   const updateOrder = useUpdateOrder();
+  const [showCancelDialog, setShowCancelDialog] = useState(false);
 
   const handleCancelOrder = () => {
     if (order && id) {
       updateOrder.mutate({
-        id: parseInt(id),
+        id,
         updates: {
           status: 'cancelled'
         }
       });
     }
+  };
+
+  const handleConfirmCancel = () => {
+    handleCancelOrder();
+    setShowCancelDialog(false);
   };
 
   // Check if order can be cancelled (only pending or confirmed orders)
@@ -154,6 +164,16 @@ const OrderDetailPage = () => {
                     Back to Orders
                   </Link>
                 </Button>
+                {canCancelOrder && (
+                  <Button
+                    variant="destructive"
+                    onClick={() => setShowCancelDialog(true)}
+                    disabled={updateOrder.isPending}
+                  >
+                    <X className="h-4 w-4 mr-2" />
+                    {updateOrder.isPending ? "Cancelling..." : "Cancel Order"}
+                  </Button>
+                )}
               </div>
 
               <div className="space-y-8">
@@ -244,7 +264,7 @@ const OrderDetailPage = () => {
                               </div>
                               <div className="text-right">
                                 <p className="text-sm font-medium text-gray-900">
-                                  ${item.price_at_purchase ? parseFloat(item.price_at_purchase.toString()).toFixed(2) : '0.00'}
+                                  {formatUSD(item.price_at_purchase)}
                                 </p>
                                 <p className="text-xs text-gray-500">
                                   per item
@@ -269,7 +289,7 @@ const OrderDetailPage = () => {
                           <div className="flex justify-between items-center py-2 border-b border-gray-200">
                             <dt className="text-sm text-gray-600">Subtotal</dt>
                             <dd className="text-sm font-medium text-gray-900">
-                              ${order.total_amount ? parseFloat(order.total_amount.toString()).toFixed(2) : '0.00'}
+                              {order.total_amount ? formatUSD(order.total_amount) : '-'}
                             </dd>
                           </div>
                           
@@ -306,19 +326,16 @@ const OrderDetailPage = () => {
                   </div>
                 </section>
 
-                {/* Action Buttons */}
-                {canCancelOrder && (
-                  <div className="flex justify-end space-x-4">
-                    <Button 
-                      variant="destructive" 
-                      onClick={handleCancelOrder}
-                      disabled={updateOrder.isPending}
-                      className="flex items-center"
-                    >
-                      {updateOrder.isPending ? 'Cancelling...' : 'Cancel Order'}
-                    </Button>
-                  </div>
-                )}
+                <ConfirmDialog
+                  open={showCancelDialog}
+                  onOpenChange={setShowCancelDialog}
+                  title="Cancel Order"
+                  description={`Are you sure you want to cancel order ${order.order_number}? This action cannot be undone.`}
+                  confirmText="Cancel Order"
+                  cancelText="Keep Order"
+                  onConfirm={handleConfirmCancel}
+                  variant="destructive"
+                />
               </div>
             </div>
           </div>
