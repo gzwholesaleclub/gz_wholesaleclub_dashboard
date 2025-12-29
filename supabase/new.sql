@@ -1,62 +1,64 @@
-CREATE OR REPLACE FUNCTION public.cancel_order(
-  p_order_id uuid,
-  p_reason text DEFAULT NULL
-)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  v_role user_role;
-  v_status order_status;
-  v_user_id uuid := auth.uid();
-BEGIN
-  -- Get user role
-  SELECT role INTO v_role
-  FROM profiles
-  WHERE id = v_user_id;
-
-  -- Get order status
-  SELECT status INTO v_status
-  FROM orders
-  WHERE id = p_order_id;
-
-  IF v_status = 'completed' THEN
-    RAISE EXCEPTION 'Completed orders cannot be cancelled';
-  END IF;
-
-  -- Customer rules
-  IF v_role = 'customer' AND v_status <> 'pending' THEN
-    RAISE EXCEPTION 'Customers can cancel only pending orders';
-  END IF;
-
-  -- Agent rules
-  IF v_role = 'agent' AND v_status NOT IN ('pending', 'confirmed_by_agent') THEN
-    RAISE EXCEPTION 'Agent cannot cancel this order';
-  END IF;
-
-  UPDATE orders
-  SET
-    status = 'cancelled',
-    cancelled_at = now(),
-    cancelled_by = v_user_id,
-    cancellation_reason = p_reason
-  WHERE id = p_order_id;
-
-  -- Optional: notify customer
-  PERFORM create_notification(
-    (SELECT user_id FROM orders WHERE id = p_order_id),
-    'order_completed', -- or create new enum: order_cancelled
-    'Your order has been cancelled.',
-    p_order_id,
-    NULL
-  );
-END;
-$$;
+insert into storage.buckets (id, name, public)
+select 'images', 'images', true
+where not exists (
+  select 1 from storage.buckets where id = 'images'
+);
 
 
 
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW
+EXECUTE FUNCTION public.handle_new_user();
+
+-- CREATE OR REPLACE FUNCTION public.is_admin()
+-- RETURNS boolean
+-- LANGUAGE sql
+-- STABLE
+-- AS $$
+--   SELECT EXISTS (
+--     SELECT 1
+--     FROM public.profiles
+--     WHERE id = auth.uid()
+--       AND role = 'admin'
+--   );
+-- $$;
+
+-- ALTER FUNCTION public.is_admin() OWNER TO postgres;
+
+-- COMMENT ON FUNCTION public.is_admin()
+-- IS 'Returns true if the current authenticated user has admin role.';
+
+
+-- CREATE POLICY "Admins can upload images"
+--   ON storage.objects
+--   FOR INSERT
+--   WITH CHECK (
+--     bucket_id = 'images' 
+--     AND is_admin()
+--   );
+
+-- -- Allow admins to view files in images bucket
+-- CREATE POLICY "Admins can view images"
+--   ON storage.objects
+--   FOR SELECT
+--   USING (
+--     bucket_id = 'images' 
+--     AND is_admin()
+--   );
+
+-- -- Allow admins to update files in images bucket
+-- CREATE POLICY "Admins can update images"
+--   ON storage.objects
+--   FOR UPDATE
+--   USING (
+--     bucket_id = 'images' 
+--     AND is_admin()
+--   )
+--   WITH CHECK (
+--     bucket_id = 'images' 
+--     AND is_admin()
+--   );
 
 
 

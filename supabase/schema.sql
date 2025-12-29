@@ -124,7 +124,8 @@ CREATE TYPE "public"."notification_event" AS ENUM (
     'weekly_prepay_points',
     'prepay_joined',
     'prepay_cancelled',
-    'prepay_end_options'
+    'prepay_end_options',
+    'alternative_suggested'
 );
 
 
@@ -211,6 +212,71 @@ CREATE TYPE "public"."user_role" AS ENUM (
 
 
 ALTER TYPE "public"."user_role" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."accept_alternative_product"("p_request_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_order_id uuid;
+  v_product_id uuid;
+  v_quantity int;
+BEGIN
+  /* ----------------------------------------
+     1️⃣ Validate request ownership & status
+  ---------------------------------------- */
+  SELECT
+    oar.order_id,
+    oar.suggested_product_id,
+    oar.suggested_quantity
+  INTO
+    v_order_id,
+    v_product_id,
+    v_quantity
+  FROM order_alternative_requests oar
+  JOIN orders o ON o.id = oar.order_id
+  WHERE oar.id = p_request_id
+    AND oar.status = 'pending'
+    AND o.user_id = auth.uid();
+
+  IF v_order_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid or unauthorized alternative request';
+  END IF;
+
+  /* ----------------------------------------
+     2️⃣ Add suggested product to order
+  ---------------------------------------- */
+  INSERT INTO order_items (
+    order_id,
+    product_id,
+    quantity,
+    price_at_purchase,
+    points_earned_at_purchase
+  )
+  SELECT
+    v_order_id,
+    p.id,
+    v_quantity,
+    p.price,
+    p.points_earned
+  FROM products p
+  WHERE p.id = v_product_id;
+
+  /* ----------------------------------------
+     3️⃣ Mark request as resolved
+  ---------------------------------------- */
+  UPDATE order_alternative_requests
+  SET
+    status = 'resolved',
+    updated_at = now()
+  WHERE id = p_request_id;
+
+END;
+$$;
+
+
+ALTER FUNCTION "public"."accept_alternative_product"("p_request_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") RETURNS "void"
@@ -305,27 +371,30 @@ ALTER FUNCTION "public"."add_alternative_product"("p_request_id" "uuid", "p_new_
 
 CREATE OR REPLACE FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
     AS $$
-BEGIN
-  UPDATE profiles
-  SET total_points = total_points + p_amount
-  WHERE id = p_user_id;
+begin
+  -- Update running balance
+  update profiles
+  set total_points = total_points + p_amount
+  where id = p_user_id;
 
-  INSERT INTO point_transactions (
+  -- Insert ledger entry
+  insert into point_transactions (
     user_id,
-    amount,
+    point,
     transaction_type,
     related_order_id,
     description
   )
-  VALUES (
+  values (
     p_user_id,
     p_amount,
     p_type,
     p_order_id,
     p_description
   );
-END;
+end;
 $$;
 
 
@@ -353,6 +422,62 @@ $$;
 ALTER FUNCTION "public"."can_login_as"("expected_role" "text", "user_email" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."cancel_order"("p_order_id" "uuid", "p_reason" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_role user_role;
+  v_status order_status;
+  v_user_id uuid := auth.uid();
+BEGIN
+  -- Get user role
+  SELECT role INTO v_role
+  FROM profiles
+  WHERE id = v_user_id;
+
+  -- Get order status
+  SELECT status INTO v_status
+  FROM orders
+  WHERE id = p_order_id;
+
+  IF v_status = 'completed' THEN
+    RAISE EXCEPTION 'Completed orders cannot be cancelled';
+  END IF;
+
+  -- Customer rules
+  IF v_role = 'customer' AND v_status <> 'pending' THEN
+    RAISE EXCEPTION 'Customers can cancel only pending orders';
+  END IF;
+
+  -- Agent rules
+  IF v_role = 'agent' AND v_status NOT IN ('pending', 'confirmed_by_agent') THEN
+    RAISE EXCEPTION 'Agent cannot cancel this order';
+  END IF;
+
+  UPDATE orders
+  SET
+    status = 'cancelled',
+    cancelled_at = now(),
+    cancelled_by = v_user_id,
+    cancellation_reason = p_reason
+  WHERE id = p_order_id;
+
+  -- Optional: notify customer
+  PERFORM create_notification(
+    (SELECT user_id FROM orders WHERE id = p_order_id),
+    'order_completed', -- or create new enum: order_cancelled
+    'Your order has been cancelled.',
+    p_order_id,
+    NULL
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "public"."cancel_order"("p_order_id" "uuid", "p_reason" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid" DEFAULT NULL::"uuid", "p_prepay_plan_id" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -377,6 +502,37 @@ $$;
 
 
 ALTER FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."deduct_stock_on_confirm"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    AS $$
+DECLARE
+  r RECORD;
+BEGIN
+  IF NEW.status = 'confirmed_by_agent'
+     AND OLD.status IS DISTINCT FROM NEW.status THEN
+
+    FOR r IN
+      SELECT product_id, quantity
+      FROM order_items
+      WHERE order_id = NEW.id
+        AND removed_by_agent = false
+    LOOP
+      UPDATE products
+      SET stock_quantity = stock_quantity - r.quantity
+      WHERE id = r.product_id
+        AND stock_quantity >= r.quantity;
+    END LOOP;
+
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."deduct_stock_on_confirm"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."generate_order_number"() RETURNS "text"
@@ -543,6 +699,56 @@ END;$$;
 ALTER FUNCTION "public"."get_admin_dashboard_insights"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_user_points_summary"() RETURNS json
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $_$
+DECLARE
+  v_available_points integer;
+  v_lifetime_points integer;
+  v_redeemed_points integer;
+  v_lifetime_savings numeric(10,2);
+BEGIN
+  -- Available points (authoritative)
+  SELECT total_points
+  INTO v_available_points
+  FROM profiles
+  WHERE id = auth.uid();
+
+  -- Lifetime earned points
+  SELECT COALESCE(SUM(point), 0)
+  INTO v_lifetime_points
+  FROM point_transactions
+  WHERE user_id = auth.uid()
+    AND transaction_type IN (
+      'purchase_earned',
+      'weekly_bonus',
+      'referral_bonus'
+    );
+
+  -- Redeemed points (absolute value)
+  SELECT COALESCE(SUM(ABS(point)), 0)
+  INTO v_redeemed_points
+  FROM point_transactions
+  WHERE user_id = auth.uid()
+    AND transaction_type = 'redeemed_for_purchase';
+
+  -- Savings calculation (100 pts = $1)
+  v_lifetime_savings := (v_redeemed_points / 100.0);
+
+  RETURN json_build_object(
+    'available_points', v_available_points,
+    'lifetime_points', v_lifetime_points,
+    'redeemed_points', v_redeemed_points,
+    'lifetime_savings', v_lifetime_savings
+  );
+END;
+$_$;
+
+
+ALTER FUNCTION "public"."get_user_points_summary"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_user_role"() RETURNS "text"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     AS $$
@@ -671,6 +877,185 @@ $$;
 ALTER FUNCTION "public"."orders_notification_trigger"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."pay_with_points"("p_order_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $_$
+DECLARE
+  v_agent_id uuid := auth.uid();
+  v_customer_id uuid;
+  v_order_total numeric(10,2);
+  v_required_points integer;
+  v_available_points integer;
+BEGIN
+  /* ----------------------------------------
+     1️⃣ Validate agent & order ownership
+  ---------------------------------------- */
+  SELECT o.user_id, o.total_amount
+  INTO v_customer_id, v_order_total
+  FROM orders o
+  JOIN profiles a ON a.id = v_agent_id
+  WHERE o.id = p_order_id
+    AND a.role = 'agent'
+    AND o.pickup_location_id = a.assigned_location_id
+    AND o.status IN ('pending', 'confirmed_by_agent');
+
+  IF v_customer_id IS NULL THEN
+    RAISE EXCEPTION 'Unauthorized or invalid order';
+  END IF;
+
+  /* ----------------------------------------
+     2️⃣ Convert amount → required points
+        (100 pts = $1)
+  ---------------------------------------- */
+  v_required_points := (v_order_total * 100)::int;
+
+  /* ----------------------------------------
+     3️⃣ Check customer balance
+  ---------------------------------------- */
+  SELECT total_points
+  INTO v_available_points
+  FROM profiles
+  WHERE id = v_customer_id
+  FOR UPDATE;
+
+  IF v_available_points < v_required_points THEN
+    RAISE EXCEPTION 'Insufficient points for full payment';
+  END IF;
+
+  /* ----------------------------------------
+     4️⃣ Deduct points (ledger + balance)
+  ---------------------------------------- */
+  UPDATE profiles
+  SET total_points = total_points - v_required_points
+  WHERE id = v_customer_id;
+
+  INSERT INTO point_transactions (
+    user_id,
+    point,
+    transaction_type,
+    related_order_id,
+    description
+  )
+  VALUES (
+    v_customer_id,
+    -v_required_points,
+    'redeemed_for_purchase',
+    p_order_id,
+    'Redeemed points for POS order payment'
+  );
+
+  /* ----------------------------------------
+     5️⃣ Mark order as paid & completed
+  ---------------------------------------- */
+  UPDATE orders
+  SET
+    payment_method = 'points',
+    total_points_redeemed = v_required_points,
+    status = 'completed'
+  WHERE id = p_order_id;
+
+  -- 🔔 order_points_trigger will now
+  --     add earned points automatically
+
+END;
+$_$;
+
+
+ALTER FUNCTION "public"."pay_with_points"("p_order_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$declare
+  v_order_id uuid;
+  v_order_number text;
+  v_total numeric := 0;
+  r jsonb;
+begin
+  /* ----------------------------------------
+     1️⃣ Membership check (RLS-safe)
+  ---------------------------------------- */
+  -- if not exists (
+  --   select 1
+  --   from profiles
+  --   where id = auth.uid()
+  --     and membership_status = 'active'
+  -- ) then
+  --   raise exception 'Active membership required to place order';
+  -- end if;
+
+  /* ----------------------------------------
+     2️⃣ Create order
+  ---------------------------------------- */
+  insert into orders (
+    user_id,
+    pickup_location_id,
+    payment_method,
+    status
+  )
+  values (
+    auth.uid(),
+    p_pickup_location_id,
+    p_payment_method,
+    'pending'
+  )
+  returning id, order_number
+  into v_order_id, v_order_number;
+
+  /* ----------------------------------------
+     3️⃣ Insert order items
+  ---------------------------------------- */
+  for r in
+    select * from jsonb_array_elements(p_items)
+  loop
+    insert into order_items (
+      order_id,
+      product_id,
+      quantity,
+      price_at_purchase,
+      points_earned_at_purchase
+    )
+    select
+      v_order_id,
+      p.id,
+      (r->>'quantity')::int,
+      p.price,
+      p.points_earned
+    from products p
+    where p.id = (r->>'product_id')::uuid;
+
+    v_total := v_total +
+      (
+        select price * (r->>'quantity')::int
+        from products
+        where id = (r->>'product_id')::uuid
+      );
+  end loop;
+
+  /* ----------------------------------------
+     4️⃣ Update order total
+  ---------------------------------------- */
+  update orders
+  set total_amount = v_total
+  where id = v_order_id;
+
+  /* ----------------------------------------
+     5️⃣ Return order details
+  ---------------------------------------- */
+  return jsonb_build_object(
+    'order_id', v_order_id,
+    'order_number', v_order_number,
+    'total_amount', v_total,
+    'status', 'pending'
+  );
+end;$$;
+
+
+ALTER FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."prepay_notifications_trigger"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     AS $$
@@ -712,47 +1097,52 @@ CREATE OR REPLACE FUNCTION "public"."process_weekly_prepay_bonus"() RETURNS "voi
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
     AS $_$
-DECLARE
-  r RECORD;
-  base_points INTEGER;
-  total_points INTEGER;
-BEGIN
-  FOR r IN
-    SELECT
+declare
+  r record;
+  base_points integer;
+  bonus_points integer;
+  total_points integer;
+begin
+  for r in
+    select
       pp.id,
-      pp.prepay_plan_id,
       pp.amount,
       pp.deposit_date,
       p.user_id
-    FROM prepay_payments pp
-    JOIN prepay_plans p ON p.id = pp.prepay_plan_id
-    WHERE pp.processed = false
-      AND pp.status = 'success'
-      AND pp.deposit_date <= CURRENT_DATE - INTERVAL '4 days'
-      AND p.status = 'active'
-  LOOP
+    from prepay_payments pp
+    join prepay_plans p on p.id = pp.prepay_plan_id
+    where pp.points_credited = false
+      and pp.status = 'success'
+      and pp.deposit_date <= current_date - interval '4 days'
+      and p.status = 'active'
+    for update skip locked
+  loop
     -- Base points: $1 = 100 points
-    base_points := (r.amount * 100);
+    base_points := (r.amount * 100)::int;
 
-    -- Add 10% bonus
-    total_points := base_points + (base_points * 0.10);
+    -- Bonus: 10%
+    bonus_points := (base_points * 0.10)::int;
+
+    total_points := base_points + bonus_points;
 
     -- Credit points
-    PERFORM add_points(
+    perform add_points(
       r.user_id,
       total_points,
       'weekly_bonus',
-      NULL,
+      null,
       'Weekly prepay deposit bonus'
     );
 
-    -- Mark deposit as processed (IMPORTANT)
-    UPDATE prepay_payments
-    SET processed = true,
-        updated_at = now()
-    WHERE id = r.id;
-  END LOOP;
-END;
+    -- Mark payment as credited
+    update prepay_payments
+    set
+      points_credited = true,
+      points_credited_at = now(),
+      updated_at = now()
+    where id = r.id;
+  end loop;
+end;
 $_$;
 
 
@@ -828,6 +1218,65 @@ $$;
 
 
 ALTER FUNCTION "public"."set_order_number"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_customer_id uuid;
+BEGIN
+  /* ----------------------------------------
+     1️⃣ Validate agent & order ownership
+  ---------------------------------------- */
+  SELECT o.user_id
+  INTO v_customer_id
+  FROM orders o
+  JOIN profiles a ON a.id = auth.uid()
+  WHERE o.id = p_order_id
+    AND a.role = 'agent'
+    AND o.pickup_location_id = a.assigned_location_id;
+
+  IF v_customer_id IS NULL THEN
+    RAISE EXCEPTION 'Unauthorized';
+  END IF;
+
+  /* ----------------------------------------
+     2️⃣ Create alternative suggestion
+  ---------------------------------------- */
+  INSERT INTO order_alternative_requests (
+    order_id,
+    order_item_id,
+    suggested_product_id,
+    suggested_quantity,
+    requested_by,
+    note
+  )
+  VALUES (
+    p_order_id,
+    p_order_item_id,
+    p_suggested_product_id,
+    p_quantity,
+    auth.uid(),
+    p_note
+  );
+
+  /* ----------------------------------------
+     3️⃣ Notify customer
+  ---------------------------------------- */
+  PERFORM create_notification(
+    v_customer_id,
+    'alternative_suggested',  -- 👉 YOU SHOULD ADD THIS ENUM
+    'An alternative product has been suggested for your order.',
+    p_order_id,
+    NULL
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") OWNER TO "postgres";
 
 SET default_tablespace = '';
 
@@ -1365,6 +1814,10 @@ CREATE OR REPLACE TRIGGER "before_insert_orders" BEFORE INSERT ON "public"."orde
 
 
 
+CREATE OR REPLACE TRIGGER "trg_deduct_stock_on_confirm" AFTER UPDATE OF "status" ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."deduct_stock_on_confirm"();
+
+
+
 CREATE OR REPLACE TRIGGER "trg_order_points" AFTER UPDATE OF "status" ON "public"."orders" FOR EACH ROW WHEN ((("new"."status" = 'completed'::"public"."order_status") AND ("old"."status" IS DISTINCT FROM "new"."status"))) EXECUTE FUNCTION "public"."order_points_trigger"();
 
 
@@ -1821,6 +2274,10 @@ ALTER TABLE "public"."referrals" ENABLE ROW LEVEL SECURITY;
 ALTER PUBLICATION "supabase_realtime" OWNER TO "postgres";
 
 
+ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."orders";
+
+
+
 
 
 
@@ -2005,6 +2462,12 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
+GRANT ALL ON FUNCTION "public"."accept_alternative_product"("p_request_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."accept_alternative_product"("p_request_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."accept_alternative_product"("p_request_id" "uuid") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") TO "service_role";
@@ -2030,9 +2493,21 @@ GRANT ALL ON FUNCTION "public"."can_login_as"("expected_role" "text", "user_emai
 
 
 
+GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid", "p_reason" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid", "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid", "p_reason" "text") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."deduct_stock_on_confirm"() TO "anon";
+GRANT ALL ON FUNCTION "public"."deduct_stock_on_confirm"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."deduct_stock_on_confirm"() TO "service_role";
 
 
 
@@ -2045,6 +2520,12 @@ GRANT ALL ON FUNCTION "public"."generate_order_number"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."get_admin_dashboard_insights"() TO "anon";
 GRANT ALL ON FUNCTION "public"."get_admin_dashboard_insights"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_admin_dashboard_insights"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "anon";
+GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "service_role";
 
 
 
@@ -2079,6 +2560,18 @@ GRANT ALL ON FUNCTION "public"."orders_notification_trigger"() TO "service_role"
 
 
 
+GRANT ALL ON FUNCTION "public"."pay_with_points"("p_order_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."pay_with_points"("p_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."pay_with_points"("p_order_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") TO "anon";
+GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."prepay_notifications_trigger"() TO "anon";
 GRANT ALL ON FUNCTION "public"."prepay_notifications_trigger"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."prepay_notifications_trigger"() TO "service_role";
@@ -2106,6 +2599,12 @@ GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."set_order_number"() TO "anon";
 GRANT ALL ON FUNCTION "public"."set_order_number"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."set_order_number"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "service_role";
 
 
 

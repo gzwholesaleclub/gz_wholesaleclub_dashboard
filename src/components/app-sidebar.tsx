@@ -10,8 +10,7 @@ import {
   IconUsers,
   IconShoppingCart,
   IconBell,
-  IconUserPlus,
-  IconCoins,
+  IconUserPlus
 } from "@tabler/icons-react"
 
 import { NavMain } from "@/components/nav-main"
@@ -129,11 +128,11 @@ const data = {
           url: "/dashboard/membership-payments",
           icon: IconReceipt,
         },
-        {
-          title: "Prepay Plans",
-          url: "/dashboard/prepay-plans",
-          icon: IconCoins,
-        },
+        // {
+        //   title: "Prepay Plans",
+        //   url: "/dashboard/prepay-plans",
+        //   icon: IconCoins,
+        // },
       ],
     },
   ]
