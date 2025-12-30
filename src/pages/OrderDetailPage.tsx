@@ -1,6 +1,6 @@
 import { useParams, Link } from "react-router";
 import { SiteHeader } from "@/components/site-header";
-import { useOrder, useUpdateOrder } from "@/features/order/useOrders";
+import { useOrder, useCancelOrder } from "@/features/order/useOrders";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -17,16 +17,13 @@ import { formatUSD } from "@/utils/currency";
 const OrderDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const { data: order, isLoading, error } = useOrder(id);
-  const updateOrder = useUpdateOrder();
+  const cancelOrder = useCancelOrder();
   const [showCancelDialog, setShowCancelDialog] = useState(false);
 
   const handleCancelOrder = () => {
     if (order && id) {
-      updateOrder.mutate({
-        id,
-        updates: {
-          status: 'cancelled'
-        }
+      cancelOrder.mutate({
+        orderId: id
       });
     }
   };
@@ -168,10 +165,10 @@ const OrderDetailPage = () => {
                   <Button
                     variant="destructive"
                     onClick={() => setShowCancelDialog(true)}
-                    disabled={updateOrder.isPending}
+                    disabled={cancelOrder.isPending}
                   >
                     <X className="h-4 w-4 mr-2" />
-                    {updateOrder.isPending ? "Cancelling..." : "Cancel Order"}
+                    {cancelOrder.isPending ? "Cancelling..." : "Cancel Order"}
                   </Button>
                 )}
               </div>
@@ -245,25 +242,55 @@ const OrderDetailPage = () => {
                       {order.items && Array.isArray(order.items) && order.items.length > 0 ? (
                         <div className="space-y-4">
                           {(order.items as any[]).map((item: any, index: number) => (
-                            <div key={item.order_item_id || index} className="flex items-center space-x-4 p-4 border border-gray-200 rounded-lg">
+                            <div 
+                              key={item.order_item_id || index} 
+                              className={`flex items-center space-x-4 p-4 border rounded-lg ${
+                                item.removed_by_agent 
+                                  ? 'border-red-200 bg-red-50' 
+                                  : 'border-gray-200'
+                              }`}
+                            >
                               <img 
                                 src={item.image_url} 
                                 alt={item.product_name_en || item.product_name_fr || 'Product'}
-                                className="h-16 w-16 object-cover rounded-md"
+                                className={`h-16 w-16 object-cover rounded-md ${
+                                  item.removed_by_agent ? 'opacity-50' : ''
+                                }`}
                                 onError={(e) => {
                                   e.currentTarget.src = '/placeholder-product.png';
                                 }}
                               />
                               <div className="flex-1 min-w-0">
-                                <h4 className="text-sm font-medium text-gray-900 truncate">
-                                  {item.product_name_en || item.product_name_fr || 'Unknown Product'}
-                                </h4>
+                                <div className="flex items-center justify-between">
+                                  <h4 className={`text-sm font-medium truncate ${
+                                    item.removed_by_agent 
+                                      ? 'text-red-700 line-through' 
+                                      : 'text-gray-900'
+                                  }`}>
+                                    {item.product_name_en || item.product_name_fr || 'Unknown Product'}
+                                  </h4>
+                                  {item.removed_by_agent && (
+                                    <Badge variant="destructive" className="text-xs">
+                                      Removed by Agent
+                                    </Badge>
+                                  )}
+                                </div>
                                 <p className="text-sm text-gray-500">
                                   Quantity: {item.quantity}
                                 </p>
+                                {item.removed_by_agent && item.removal_reason && (
+                                  <div className="mt-2 p-2 bg-red-100 border border-red-200 rounded">
+                                    <p className="text-xs font-medium text-red-800">Removal Reason:</p>
+                                    <p className="text-xs text-red-700">{item.removal_reason}</p>
+                                  </div>
+                                )}
                               </div>
                               <div className="text-right">
-                                <p className="text-sm font-medium text-gray-900">
+                                <p className={`text-sm font-medium ${
+                                  item.removed_by_agent 
+                                    ? 'text-red-700 line-through' 
+                                    : 'text-gray-900'
+                                }`}>
                                   {formatUSD(item.price_at_purchase)}
                                 </p>
                                 <p className="text-xs text-gray-500">
@@ -289,35 +316,28 @@ const OrderDetailPage = () => {
                           <div className="flex justify-between items-center py-2 border-b border-gray-200">
                             <dt className="text-sm text-gray-600">Subtotal</dt>
                             <dd className="text-sm font-medium text-gray-900">
-                              {order.total_amount ? formatUSD(order.total_amount) : '-'}
+                              {order.subtotal_amount ? formatUSD(order.subtotal_amount) : '-'}
                             </dd>
                           </div>
                           
                           <div className="flex justify-between items-center py-2 border-b border-gray-200">
-                            <dt className="text-sm text-gray-600">Points Redeemed</dt>
-                            <dd className="text-sm font-medium text-purple-600">
-                              -{order.total_points_redeemed?.toLocaleString() || '0'} pts
-                            </dd>
-                          </div>
-
-                          {/* <div className="flex justify-between items-center py-2 border-b border-gray-200">
                             <dt className="text-sm text-gray-600">Tax</dt>
                             <dd className="text-sm font-medium text-gray-900">
-                              $0.00
+                             {order.tax_amount ? formatUSD(order.tax_amount) : '$0.00'}
                             </dd>
                           </div>
 
                           <div className="flex justify-between items-center py-2 border-b border-gray-200">
-                            <dt className="text-sm text-gray-600">Delivery Fee</dt>
+                            <dt className="text-sm text-gray-600">Service Charge</dt>
                             <dd className="text-sm font-medium text-gray-900">
-                              $0.00
+                              {order.service_charge_amount ? formatUSD(order.service_charge_amount) : '$0.00'}
                             </dd>
-                          </div> */}
+                          </div>
 
                           <div className="flex justify-between items-center py-3">
                             <dt className="text-base font-semibold text-gray-900">Total Amount</dt>
                             <dd className="text-base font-bold text-gray-900 text-lg">
-                              ${order.total_amount ? parseFloat(order.total_amount.toString()).toFixed(2) : '0.00'}
+                              {order.total_amount ? formatUSD(order.total_amount) : '$0.00'}
                             </dd>
                           </div>
                         </dl>

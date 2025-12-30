@@ -1,6 +1,7 @@
 // features/pickup_location/PickupLocationColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Edit, Trash2 } from "lucide-react";
 import { PickupLocationForm } from "./PickupLocationForm";
 import { useDeletePickupLocation } from "./usePickupLocations";
@@ -76,6 +77,20 @@ export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
         <span className="text-sm text-gray-600">
           {agent?.full_name || 'Unassigned'}
         </span>
+      );
+    },
+  },
+  {
+    id: "status",
+    header: "Status",
+    cell: ({ row }) => {
+      const pickupLocation = row.original;
+      return pickupLocation.is_deleted ? (
+        <Badge variant="destructive">Deleted</Badge>
+      ) : pickupLocation.is_active !== false ? (
+        <Badge variant="secondary">Active</Badge>
+      ) : (
+        <Badge variant="outline">Inactive</Badge>
       );
     },
   },

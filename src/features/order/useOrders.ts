@@ -137,4 +137,30 @@ export function useUpdateOrder() {
   });
 }
 
+/* ------------------------------------------------- */
+/* ❌ CANCEL ORDER (RPC CALL)                        */
+/* ------------------------------------------------- */
+export function useCancelOrder() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ 
+      orderId, 
+    }: { 
+      orderId: string; 
+    }) => {
+      const { data, error } = await supabase.rpc('cancel_order', {
+        p_order_id: orderId
+      });
+
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (_, { orderId }) => {
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
+      queryClient.invalidateQueries({ queryKey: ["order", orderId] });
+    },
+  });
+}
+
 

@@ -25,6 +25,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useCreatePickupLocation, useUpdatePickupLocation, usePickupLocation } from "./usePickupLocations";
 import { FieldLabel } from "@/components/ui/field";
 import { useAllAgents } from "../agent/useAgents";
@@ -40,6 +41,7 @@ const pickupLocationFormSchema = z.object({
     .min(1, "Address is required")
     .min(5, "Address must be at least 5 characters"),
   agent_user_id: z.string().uuid().optional().nullable(),
+  is_active: z.boolean().optional(),
 });
 
 type PickupLocationFormData = z.infer<typeof pickupLocationFormSchema>;
@@ -102,6 +104,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
         name: pickupLocation.name || "",
         address: pickupLocation.address || "",
         agent_user_id: pickupLocation.agent_user_id || null,
+        is_active: pickupLocation.is_active ?? true,
       });
     }
   }, [pickupLocation, form]);
@@ -193,6 +196,20 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
                 </p>
               )}
             </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="is_active"
+              checked={form.watch("is_active")}
+              onCheckedChange={(checked) => {
+                form.setValue("is_active", checked === true, {
+                  shouldDirty: true,
+                  shouldTouch: true,
+                });
+              }}
+            />
+            <FieldLabel htmlFor="is_active">Active</FieldLabel>
+          </div>
 
           <div className="flex justify-end space-x-2 pt-4">
             <Button
