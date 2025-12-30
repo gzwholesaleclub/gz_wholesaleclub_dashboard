@@ -1,6 +1,7 @@
 // features/categories/categoryColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Edit, Trash2 } from "lucide-react";
 import { CategoryForm } from "./CategoryForm";
 import { useDeleteCategory } from "./useCategories";
@@ -62,6 +63,18 @@ export const CategoryColumns: ColumnDef<Category>[] = [
           <div className="font-medium">{category.name_en}</div>
           <div className="text-sm text-gray-500">{category.name_fr}</div>
         </div>
+      );
+    },
+  },
+  {
+    id: "status",
+    header: "Status",
+    cell: ({ row }) => {
+      const category = row.original;
+      return category.is_active ? (
+        <Badge variant="secondary">Active</Badge>
+      ) : (
+        <Badge variant="outline">Inactive</Badge>
       );
     },
   },

@@ -11,6 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useCreateCategory, useUpdateCategory, useCategory } from "./useCategories";
 import { FieldLabel } from "@/components/ui/field";
 
@@ -23,6 +24,7 @@ const categoryFormSchema = z.object({
     .string()
     .min(1, "Category name (FR) is required")
     .min(2, "Category name must be at least 2 characters"),
+  is_active: z.boolean(),
 });
 
 type CategoryFormData = z.infer<typeof categoryFormSchema>;
@@ -43,6 +45,7 @@ export function CategoryForm({ id, children }: CategoryFormProps) {
     defaultValues: {
       name_en: "",
       name_fr: "",
+      is_active: true,
     },
   });
 
@@ -52,6 +55,7 @@ export function CategoryForm({ id, children }: CategoryFormProps) {
       form.reset({
         name_en: category.name_en || "",
         name_fr: category.name_fr || "",
+        is_active: category.is_active ?? true,
       });
     }
   }, [category, form]);
@@ -110,6 +114,20 @@ export function CategoryForm({ id, children }: CategoryFormProps) {
                 {form.formState.errors.name_fr.message}
               </p>
             )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="is_active"
+              checked={form.watch("is_active")}
+              onCheckedChange={(checked) => {
+                form.setValue("is_active", checked === true, {
+                  shouldDirty: true,
+                  shouldTouch: true,
+                });
+              }}
+            />
+            <FieldLabel htmlFor="is_active">Active</FieldLabel>
           </div>
 
           <div className="flex justify-end space-x-2 pt-4">

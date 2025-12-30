@@ -18,6 +18,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useCreateProduct, useUpdateProduct, useProduct } from "./useProducts";
 import { useAllCategories } from "../category/useCategories";
 import { useAllBrands } from "../brand/useBrands";
@@ -50,6 +51,7 @@ const productFormSchema = z.object({
     .optional(),
   category_id: z.string().min(1, "Category is required").nullable(),
   image_url: z.string().optional(),
+  is_active: z.boolean(),
 });
 
 type ProductFormValues = z.infer<typeof productFormSchema>;
@@ -62,7 +64,7 @@ interface ProductFormProps {
 export function ProductForm({ children, id }: ProductFormProps) {
   const [open, setOpen] = useState(false);
 
-  const { data: productData } = useProduct(id,{enabled: !!id && open});
+  const { data: productData } = useProduct(id, { enabled: !!id && open });
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
   const { data: categories } = useAllCategories();
@@ -79,6 +81,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
       points_earned: null,
       category_id: "",
       image_url: "",
+      is_active: true,
     },
     values: productData
       ? {
@@ -90,6 +93,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
           points_earned: productData.points_earned,
           category_id: productData.category_id || null,
           image_url: productData.image_url || "",
+          is_active: productData.is_active ?? true,
         }
       : undefined,
   });
@@ -155,16 +159,24 @@ export function ProductForm({ children, id }: ProductFormProps) {
             <FieldLabel htmlFor="name_fr">Name (French)</FieldLabel>
             <Input {...register("name_fr")} placeholder="Nom du produit" />
           </div>
-          <div className="grid grid-cols-2 gap-4"></div>
+          <div>
+            <SingleFileUpload
+              value={watch("image_url")}
+              onChange={(url) => setValue("image_url", url || "")}
+              accept="image/*"
+              label="Product Image"
+              bucket="images"
+              folder="product"
+              error={errors.image_url?.message}
+            />
+          </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
               <FieldLabel htmlFor="category">Category</FieldLabel>
               <Select
                 value={watch("category_id")?.toString() || ""}
-                onValueChange={(value) =>
-                  setValue("category_id", value)
-                }
+                onValueChange={(value) => setValue("category_id", value)}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Select a category" />
@@ -190,19 +202,14 @@ export function ProductForm({ children, id }: ProductFormProps) {
               <FieldLabel htmlFor="brand">Brand</FieldLabel>
               <Select
                 value={watch("brand_id")?.toString() || ""}
-                onValueChange={(value) =>
-                  setValue("brand_id", value || null)
-                }
+                onValueChange={(value) => setValue("brand_id", value || null)}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Select a brand" />
                 </SelectTrigger>
                 <SelectContent>
                   {brands?.map((brand) => (
-                    <SelectItem
-                      key={brand.id}
-                      value={brand.id.toString()}
-                    >
+                    <SelectItem key={brand.id} value={brand.id.toString()}>
                       {brand.name_en}
                     </SelectItem>
                   ))}
@@ -244,16 +251,18 @@ export function ProductForm({ children, id }: ProductFormProps) {
             </div>
           </div>
 
-          <div>
-            <SingleFileUpload
-              value={watch("image_url")}
-              onChange={(url) => setValue("image_url", url || "")}
-              accept="image/*"
-              label="Product Image"
-              bucket="images"
-              folder="product"
-              error={errors.image_url?.message}
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="is_active"
+              checked={watch("is_active")}
+              onCheckedChange={(checked) => {
+                setValue("is_active", checked === true, {
+                  shouldDirty: true,
+                  shouldTouch: true,
+                });
+              }}
             />
+            <FieldLabel htmlFor="is_active">Active</FieldLabel>
           </div>
 
           <div className="flex justify-end space-x-2">

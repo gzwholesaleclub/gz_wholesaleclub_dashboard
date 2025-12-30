@@ -156,6 +156,30 @@ export type Database = {
         }
         Relationships: []
       }
+      charges_config: {
+        Row: {
+          created_at: string | null
+          id: number
+          is_active: boolean | null
+          service_charge_percentage: number | null
+          tax_percentage: number | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: number
+          is_active?: boolean | null
+          service_charge_percentage?: number | null
+          tax_percentage?: number | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          is_active?: boolean | null
+          service_charge_percentage?: number | null
+          tax_percentage?: number | null
+        }
+        Relationships: []
+      }
       favorites: {
         Row: {
           created_at: string | null
@@ -336,6 +360,8 @@ export type Database = {
           status:
             | Database["public"]["Enums"]["alternative_request_status"]
             | null
+          suggested_product_id: string
+          suggested_quantity: number
           updated_at: string | null
         }
         Insert: {
@@ -348,6 +374,8 @@ export type Database = {
           status?:
             | Database["public"]["Enums"]["alternative_request_status"]
             | null
+          suggested_product_id: string
+          suggested_quantity?: number
           updated_at?: string | null
         }
         Update: {
@@ -360,6 +388,8 @@ export type Database = {
           status?:
             | Database["public"]["Enums"]["alternative_request_status"]
             | null
+          suggested_product_id?: string
+          suggested_quantity?: number
           updated_at?: string | null
         }
         Relationships: [
@@ -396,6 +426,13 @@ export type Database = {
             columns: ["requested_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_alternative_requests_suggested_product_id_fkey"
+            columns: ["suggested_product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
             referencedColumns: ["id"]
           },
         ]
@@ -463,34 +500,49 @@ export type Database = {
       }
       orders: {
         Row: {
+          cancelled_at: string | null
+          cancelled_by: Database["public"]["Enums"]["user_role"] | null
           created_at: string | null
           id: string
           order_number: string
           payment_method: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id: string | null
+          service_charge_amount: number | null
           status: Database["public"]["Enums"]["order_status"] | null
+          subtotal_amount: number | null
+          tax_amount: number | null
           total_amount: number | null
           total_points_redeemed: number | null
           user_id: string | null
         }
         Insert: {
+          cancelled_at?: string | null
+          cancelled_by?: Database["public"]["Enums"]["user_role"] | null
           created_at?: string | null
           id?: string
           order_number: string
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id?: string | null
+          service_charge_amount?: number | null
           status?: Database["public"]["Enums"]["order_status"] | null
+          subtotal_amount?: number | null
+          tax_amount?: number | null
           total_amount?: number | null
           total_points_redeemed?: number | null
           user_id?: string | null
         }
         Update: {
+          cancelled_at?: string | null
+          cancelled_by?: Database["public"]["Enums"]["user_role"] | null
           created_at?: string | null
           id?: string
           order_number?: string
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id?: string | null
+          service_charge_amount?: number | null
           status?: Database["public"]["Enums"]["order_status"] | null
+          subtotal_amount?: number | null
+          tax_amount?: number | null
           total_amount?: number | null
           total_points_redeemed?: number | null
           user_id?: string | null
@@ -532,6 +584,7 @@ export type Database = {
           agent_user_id: string | null
           created_at: string | null
           id: string
+          is_active: boolean
           is_deleted: boolean | null
           name: string
         }
@@ -540,6 +593,7 @@ export type Database = {
           agent_user_id?: string | null
           created_at?: string | null
           id?: string
+          is_active?: boolean
           is_deleted?: boolean | null
           name: string
         }
@@ -548,6 +602,7 @@ export type Database = {
           agent_user_id?: string | null
           created_at?: string | null
           id?: string
+          is_active?: boolean
           is_deleted?: boolean | null
           name?: string
         }
@@ -1066,7 +1121,10 @@ export type Database = {
           pickup_location_address: string | null
           pickup_location_id: string | null
           pickup_location_name: string | null
+          service_charge_amount: number | null
           status: Database["public"]["Enums"]["order_status"] | null
+          subtotal_amount: number | null
+          tax_amount: number | null
           total_amount: number | null
           total_points_redeemed: number | null
         }
@@ -1076,14 +1134,6 @@ export type Database = {
     Functions: {
       activate_regular_membership: {
         Args: { p_user_id: string }
-        Returns: undefined
-      }
-      add_alternative_product: {
-        Args: {
-          p_new_product_id: string
-          p_quantity?: number
-          p_request_id: string
-        }
         Returns: undefined
       }
       add_points: {
@@ -1096,10 +1146,7 @@ export type Database = {
         }
         Returns: undefined
       }
-      can_login_as: {
-        Args: { expected_role: string; user_email: string }
-        Returns: boolean
-      }
+      cancel_order: { Args: { p_order_id: string }; Returns: undefined }
       create_notification: {
         Args: {
           p_event: Database["public"]["Enums"]["notification_event"]
@@ -1112,11 +1159,43 @@ export type Database = {
       }
       generate_order_number: { Args: never; Returns: string }
       get_admin_dashboard_insights: { Args: never; Returns: Json }
+      get_product_offer_price: {
+        Args: { p_product_id: string }
+        Returns: number
+      }
+      get_user_points_summary: { Args: never; Returns: Json }
       get_user_role: { Args: never; Returns: string }
       is_admin: { Args: never; Returns: boolean }
+      pay_with_points: { Args: { p_order_id: string }; Returns: undefined }
+      place_order: {
+        Args: {
+          p_items: Json
+          p_payment_method: Database["public"]["Enums"]["payment_method"]
+          p_pickup_location_id: string
+        }
+        Returns: Json
+      }
       process_weekly_prepay_bonus: { Args: never; Returns: undefined }
       promote_user_to_agent: {
         Args: { p_location_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      recalculate_order_total: {
+        Args: { p_order_id: string }
+        Returns: undefined
+      }
+      resolve_alternative_product: {
+        Args: { p_action: string; p_request_id: string }
+        Returns: undefined
+      }
+      suggest_alternative_product: {
+        Args: {
+          p_note?: string
+          p_order_id: string
+          p_order_item_id: string
+          p_quantity: number
+          p_suggested_product_id: string
+        }
         Returns: undefined
       }
     }
@@ -1136,6 +1215,8 @@ export type Database = {
         | "prepay_joined"
         | "prepay_cancelled"
         | "prepay_end_options"
+        | "alternative_suggested"
+        | "order_cancelled"
       order_status: "pending" | "confirmed_by_agent" | "completed" | "cancelled"
       payment_method: "points" | "cash_at_pickup" | "card"
       payment_status: "initiated" | "success" | "failed" | "refunded"
@@ -1291,6 +1372,8 @@ export const Constants = {
         "prepay_joined",
         "prepay_cancelled",
         "prepay_end_options",
+        "alternative_suggested",
+        "order_cancelled",
       ],
       order_status: ["pending", "confirmed_by_agent", "completed", "cancelled"],
       payment_method: ["points", "cash_at_pickup", "card"],

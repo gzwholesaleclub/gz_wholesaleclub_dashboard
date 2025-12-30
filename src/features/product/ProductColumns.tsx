@@ -1,6 +1,7 @@
 // features/products/productColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Edit, Trash2 } from "lucide-react";
 import { ProductForm } from "./ProductForm";
 import { useDeleteProduct } from "./useProducts";
@@ -106,6 +107,18 @@ export const ProductColumns: ColumnDef<Product>[] = [
     accessorKey: "brands.name_en",
     header: "Brand",
     cell: ({ row }) => row.original.brands?.name_en || "-",
+  },
+  {
+    id: "status",
+    header: "Status",
+    cell: ({ row }) => {
+      const product = row.original;
+      return product.is_active ? (
+        <Badge variant="secondary">Active</Badge>
+      ) : (
+        <Badge variant="outline">Inactive</Badge>
+      );
+    },
   },
   {
     id: "actions",
