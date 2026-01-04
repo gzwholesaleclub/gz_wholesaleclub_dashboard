@@ -21,7 +21,7 @@ const ProductsPage = () => {
                 <div className="flex justify-between items-start">
                     <ProductTableToolbar onRefetch={products.refetch} isLoading={products.isPending} />
                     <ProductForm>
-                        <Button>Add Product</Button>
+                        <Button id="add-product">Add Product</Button>
                     </ProductForm>
                 </div>
 

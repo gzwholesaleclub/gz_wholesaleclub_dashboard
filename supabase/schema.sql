@@ -1642,6 +1642,58 @@ CREATE TABLE IF NOT EXISTS "public"."point_transactions" (
 ALTER TABLE "public"."point_transactions" OWNER TO "postgres";
 
 
+CREATE OR REPLACE VIEW "public"."points_by_pickup_location" WITH ("security_invoker"='on') AS
+ SELECT "pl"."id" AS "pickup_location_id",
+    "pl"."name" AS "pickup_location_name",
+    COALESCE("sum"(("oi"."points_earned_at_purchase" * "oi"."quantity")), (0)::bigint) AS "total_points"
+   FROM (("public"."pickup_locations" "pl"
+     LEFT JOIN "public"."orders" "o" ON ((("o"."pickup_location_id" = "pl"."id") AND ("o"."status" = 'completed'::"public"."order_status"))))
+     LEFT JOIN "public"."order_items" "oi" ON ((("oi"."order_id" = "o"."id") AND ("oi"."removed_by_agent" = false))))
+  WHERE (("pl"."is_deleted" = false) AND ("pl"."is_active" = true))
+  GROUP BY "pl"."id", "pl"."name";
+
+
+ALTER VIEW "public"."points_by_pickup_location" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."products" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "image_url" "text",
+    "name_en" "text" NOT NULL,
+    "name_fr" "text" NOT NULL,
+    "price" numeric(10,2) NOT NULL,
+    "points_earned" integer DEFAULT 0,
+    "stock_quantity" integer DEFAULT 0,
+    "is_deleted" boolean DEFAULT false,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "category_id" "uuid",
+    "brand_id" "uuid",
+    "is_active" boolean DEFAULT true NOT NULL
+);
+
+
+ALTER TABLE "public"."products" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "public"."points_sold_by_brand_location" WITH ("security_invoker"='on') AS
+ SELECT "b"."id" AS "brand_id",
+    "b"."name_en" AS "brand_name",
+    "pl"."id" AS "pickup_location_id",
+    "pl"."name" AS "pickup_location_name",
+    "sum"(("oi"."points_earned_at_purchase" * "oi"."quantity")) AS "total_points_sold"
+   FROM (((("public"."orders" "o"
+     JOIN "public"."order_items" "oi" ON (("oi"."order_id" = "o"."id")))
+     JOIN "public"."products" "p" ON (("p"."id" = "oi"."product_id")))
+     JOIN "public"."brands" "b" ON (("b"."id" = "p"."brand_id")))
+     JOIN "public"."pickup_locations" "pl" ON (("pl"."id" = "o"."pickup_location_id")))
+  WHERE (("o"."status" = 'completed'::"public"."order_status") AND ("oi"."removed_by_agent" = false))
+  GROUP BY "b"."id", "b"."name_en", "pl"."id", "pl"."name";
+
+
+ALTER VIEW "public"."points_sold_by_brand_location" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."prepay_bonus_schedule" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "plan_type" "text" NOT NULL,
@@ -1708,26 +1760,6 @@ CREATE TABLE IF NOT EXISTS "public"."product_offers" (
 
 
 ALTER TABLE "public"."product_offers" OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "public"."products" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "image_url" "text",
-    "name_en" "text" NOT NULL,
-    "name_fr" "text" NOT NULL,
-    "price" numeric(10,2) NOT NULL,
-    "points_earned" integer DEFAULT 0,
-    "stock_quantity" integer DEFAULT 0,
-    "is_deleted" boolean DEFAULT false,
-    "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"(),
-    "category_id" "uuid",
-    "brand_id" "uuid",
-    "is_active" boolean DEFAULT true NOT NULL
-);
-
-
-ALTER TABLE "public"."products" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."profiles" (
@@ -2928,6 +2960,24 @@ GRANT ALL ON TABLE "public"."point_transactions" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."points_by_pickup_location" TO "anon";
+GRANT ALL ON TABLE "public"."points_by_pickup_location" TO "authenticated";
+GRANT ALL ON TABLE "public"."points_by_pickup_location" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."products" TO "anon";
+GRANT ALL ON TABLE "public"."products" TO "authenticated";
+GRANT ALL ON TABLE "public"."products" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."points_sold_by_brand_location" TO "anon";
+GRANT ALL ON TABLE "public"."points_sold_by_brand_location" TO "authenticated";
+GRANT ALL ON TABLE "public"."points_sold_by_brand_location" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."prepay_bonus_schedule" TO "anon";
 GRANT ALL ON TABLE "public"."prepay_bonus_schedule" TO "authenticated";
 GRANT ALL ON TABLE "public"."prepay_bonus_schedule" TO "service_role";
@@ -2949,12 +2999,6 @@ GRANT ALL ON TABLE "public"."prepay_plans" TO "service_role";
 GRANT ALL ON TABLE "public"."product_offers" TO "anon";
 GRANT ALL ON TABLE "public"."product_offers" TO "authenticated";
 GRANT ALL ON TABLE "public"."product_offers" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."products" TO "anon";
-GRANT ALL ON TABLE "public"."products" TO "authenticated";
-GRANT ALL ON TABLE "public"."products" TO "service_role";
 
 
 

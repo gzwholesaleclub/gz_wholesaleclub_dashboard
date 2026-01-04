@@ -73,6 +73,7 @@ export default function SingleFileUpload({
       )}
 
       <input
+        data-testid="file-upload"
         ref={fileInputRef}
         type="file"
         accept={accept}
