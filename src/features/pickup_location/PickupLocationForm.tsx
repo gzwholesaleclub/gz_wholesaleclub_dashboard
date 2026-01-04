@@ -26,7 +26,11 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useCreatePickupLocation, useUpdatePickupLocation, usePickupLocation } from "./usePickupLocations";
+import {
+  useCreatePickupLocation,
+  useUpdatePickupLocation,
+  usePickupLocation,
+} from "./usePickupLocations";
 import { FieldLabel } from "@/components/ui/field";
 import { useAllAgents } from "../agent/useAgents";
 import { cn } from "@/lib/utils";
@@ -40,7 +44,7 @@ const pickupLocationFormSchema = z.object({
     .string()
     .min(1, "Address is required")
     .min(5, "Address must be at least 5 characters"),
-  agent_user_id: z.string().uuid().optional().nullable(),
+  agent_user_id: z.string().min(1, "Agent is required"),
   is_active: z.boolean().optional(),
 });
 
@@ -56,7 +60,9 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
   const [agentComboboxOpen, setAgentComboboxOpen] = useState(false);
   const createPickupLocation = useCreatePickupLocation();
   const updatePickupLocation = useUpdatePickupLocation();
-  const { data: pickupLocation } = usePickupLocation(id, { enabled: !!id && open });
+  const { data: pickupLocation } = usePickupLocation(id, {
+    enabled: !!id && open,
+  });
 
   const { data: agents } = useAllAgents();
 
@@ -65,7 +71,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
     defaultValues: {
       name: "",
       address: "",
-      agent_user_id: null,
+      agent_user_id: undefined,
     },
   });
 
@@ -103,7 +109,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
       form.reset({
         name: pickupLocation.name || "",
         address: pickupLocation.address || "",
-        agent_user_id: pickupLocation.agent_user_id || null,
+        agent_user_id: pickupLocation.agent_user_id || undefined,
         is_active: pickupLocation.is_active ?? true,
       });
     }
@@ -114,7 +120,9 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
-          <DialogTitle>{id ? "Edit Pickup Location" : "Add Pickup Location"}</DialogTitle>
+          <DialogTitle>
+            {id ? "Edit Pickup Location" : "Add Pickup Location"}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
           <div>
@@ -125,7 +133,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
               disabled={form.formState.isSubmitting}
             />
             {form.formState.errors.name && (
-              <p className="text-sm text-red-600">
+              <p className="text-xs text-red-600 mt-1">
                 {form.formState.errors.name.message}
               </p>
             )}
@@ -139,63 +147,81 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
               disabled={form.formState.isSubmitting}
             />
             {form.formState.errors.address && (
-              <p className="text-sm text-red-600">
+              <p className="text-xs text-red-600 mt-1">
                 {form.formState.errors.address.message}
               </p>
             )}
           </div>
 
-                  <div>
-              <FieldLabel htmlFor="agent_user_id">Agent</FieldLabel>
-              <Popover open={agentComboboxOpen} onOpenChange={setAgentComboboxOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={agentComboboxOpen}
-                    className="w-full justify-between"
-                  >
-                    {form.watch("agent_user_id")
-                      ? agents?.find((agent) => agent.id.toString() === form.watch("agent_user_id"))?.full_name
-                      : "Select an agent..."}
-                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-full p-0">
-                  <Command>
-                    <CommandInput placeholder="Search agent..." />
-                    <CommandList>
-                      <CommandEmpty>No agent found.</CommandEmpty>
-                      <CommandGroup>
-                        {agents?.map((agent) => (
-                          <CommandItem
-                            key={agent.id}
-                            value={agent.full_name || ""}
-                            onSelect={() => {
-                              form.setValue("agent_user_id", form.watch("agent_user_id") === agent.id.toString() ? "" : agent.id.toString());
-                              setAgentComboboxOpen(false);
-                            }}
-                          >
-                            {agent.full_name}
-                            <Check
-                              className={cn(
-                                "ml-auto h-4 w-4",
-                                form.watch("agent_user_id") === agent.id.toString() ? "opacity-100" : "opacity-0"
-                              )}
-                            />
-                          </CommandItem>
-                        ))}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
-              {form.formState.errors.agent_user_id && (
-                <p className="text-sm text-red-600 mt-1">
-                  {form.formState.errors.agent_user_id.message}
-                </p>
-              )}
-            </div>
+          <div>
+            <FieldLabel htmlFor="agent_user_id">Agent</FieldLabel>
+            <Popover
+              open={agentComboboxOpen}
+              onOpenChange={setAgentComboboxOpen}
+            >
+              <PopoverTrigger asChild>
+                <Button
+                  variant="outline"
+                  role="combobox"
+                  aria-expanded={agentComboboxOpen}
+                  className="w-full justify-between"
+                >
+                  {form.watch("agent_user_id")
+                    ? agents?.find(
+                        (agent) =>
+                          agent.id.toString() === form.watch("agent_user_id")
+                      )?.full_name
+                    : "Select an agent..."}
+                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-full p-0">
+                <Command>
+                  <CommandInput placeholder="Search agent..." />
+                  <CommandList>
+                    <CommandEmpty>No agent found.</CommandEmpty>
+                    <CommandGroup>
+                      {agents?.map((agent) => (
+                        <CommandItem
+                          key={agent.id}
+                          value={agent.full_name || ""}
+                          onSelect={() => {
+                            form.setValue(
+                              "agent_user_id",
+                              form.watch("agent_user_id") ===
+                                agent.id.toString()
+                                ? ""
+                                : agent.id.toString(),
+                              {
+                                shouldValidate: true,
+                              }
+                            );
+                            setAgentComboboxOpen(false);
+                          }}
+                        >
+                          {agent.full_name}
+                          <Check
+                            className={cn(
+                              "ml-auto h-4 w-4",
+                              form.watch("agent_user_id") ===
+                                agent.id.toString()
+                                ? "opacity-100"
+                                : "opacity-0"
+                            )}
+                          />
+                        </CommandItem>
+                      ))}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+            {form.formState.errors.agent_user_id && (
+              <p className="text-xs text-red-600 mt-1">
+                {form.formState.errors.agent_user_id.message}
+              </p>
+            )}
+          </div>
 
           <div className="flex items-center gap-2">
             <Checkbox
@@ -220,11 +246,12 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={form.formState.isSubmitting}
-            >
-              {form.formState.isSubmitting ? "Saving..." : id ? "Update" : "Create"}
+            <Button type="submit" disabled={form.formState.isSubmitting}>
+              {form.formState.isSubmitting
+                ? "Saving..."
+                : id
+                ? "Update"
+                : "Create"}
             </Button>
           </div>
         </form>

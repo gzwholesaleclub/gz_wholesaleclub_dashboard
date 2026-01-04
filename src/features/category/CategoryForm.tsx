@@ -96,7 +96,7 @@ export function CategoryForm({ id, children }: CategoryFormProps) {
               placeholder="Enter category name in English"
             />
             {form.formState.errors.name_en && (
-              <p className="text-sm text-red-600">
+              <p className="text-xs text-red-600">
                 {form.formState.errors.name_en.message}
               </p>
             )}
@@ -110,7 +110,7 @@ export function CategoryForm({ id, children }: CategoryFormProps) {
               placeholder="Enter category name in French"
             />
             {form.formState.errors.name_fr && (
-              <p className="text-sm text-red-600">
+              <p className="text-xs text-red-600">
                 {form.formState.errors.name_fr.message}
               </p>
             )}

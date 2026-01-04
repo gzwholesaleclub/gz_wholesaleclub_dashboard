@@ -17,7 +17,7 @@ import { useBrand, useCreateBrand, useUpdateBrand } from "./useBrands";
 import SingleFileUpload from "@/components/SingleFileUpload";
 
 const brandFormSchema = z.object({
-  image: z.string().nullable().optional(),
+  image: z.string().min(1, "Image is required"),
   name_en: z
     .string()
     .min(1, "Brand name (EN) is required")
@@ -47,7 +47,7 @@ export function BrandForm({ id, children }: BrandFormProps) {
   const form = useForm<BrandFormData>({
     resolver: zodResolver(brandFormSchema),
     defaultValues: {
-      image: null,
+      image: "",
       name_en: "",
       name_fr: "",
       is_active: true,
@@ -57,7 +57,7 @@ export function BrandForm({ id, children }: BrandFormProps) {
   useEffect(() => {
     if (brand && !form.formState.isDirty) {
       form.reset({
-        image: brand.image ?? null,
+        image: brand.image ?? "",
         name_en: brand.name_en ?? "",
         name_fr: brand.name_fr ?? "",
         is_active: brand.is_active ?? true,
@@ -97,7 +97,7 @@ export function BrandForm({ id, children }: BrandFormProps) {
             <SingleFileUpload
               value={form.watch("image")}
               onChange={(url) =>
-                form.setValue("image", url, { shouldDirty: true, shouldTouch: true })
+                form.setValue("image", url || "", { shouldValidate: true })
               }
               accept="image/*"
               label="Brand Image"
@@ -115,7 +115,7 @@ export function BrandForm({ id, children }: BrandFormProps) {
               placeholder="Enter brand name in English"
             />
             {form.formState.errors.name_en && (
-              <p className="text-sm text-red-600">
+              <p className="text-xs text-red-600">
                 {form.formState.errors.name_en.message}
               </p>
             )}
@@ -129,7 +129,7 @@ export function BrandForm({ id, children }: BrandFormProps) {
               placeholder="Enter brand name in French"
             />
             {form.formState.errors.name_fr && (
-              <p className="text-sm text-red-600">
+              <p className="text-xs text-red-600">
                 {form.formState.errors.name_fr.message}
               </p>
             )}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -33,24 +33,19 @@ const productFormSchema = z.object({
     .string()
     .min(1, "Product name is required")
     .min(2, "Product name must be at least 2 characters"),
-  name_fr: z.string().optional(),
-  brand_id: z.string().nullable().optional(),
+  name_fr: z.string().min(1, "Product name is required").min(2, "Product name must be at least 2 characters"),
+  brand_id: z.string().min(1, "Brand is required"),
   price: z
-    .number()
-    .min(0, "Price must be at least 0")
-    .positive("Price must be positive"),
+    .number("Price is Required")
+    .min(0, "Price must be at least 0"),
   stock_quantity: z
-    .number()
-    .min(0, "Stock quantity must be at least 0")
-    .nullable()
-    .optional(),
+    .number("Stock quantity is Required")
+    .min(0, "Stock quantity must be at least 0"),
   points_earned: z
-    .number()
-    .min(0, "Points earned must be at least 0")
-    .nullable()
-    .optional(),
-  category_id: z.string().min(1, "Category is required").nullable(),
-  image_url: z.string().optional(),
+    .number("Points earned is Required")
+    .min(0, "Points earned must be at least 0"),
+  category_id: z.string().min(1, "Category is required"),
+  image_url: z.string("Image is required").min(1, "Image is required"),
   is_active: z.boolean(),
 });
 
@@ -60,6 +55,19 @@ interface ProductFormProps {
   children: React.ReactNode;
   id?: string;
 }
+
+const getDefaultValues = (product?: any) => ({
+  name_en: product?.name_en ?? "",
+  name_fr: product?.name_fr ?? "",
+  brand_id: product?.brand_id ?? "",
+  category_id: product?.category_id ?? "",
+  price: product?.price ?? undefined,
+  stock_quantity: product?.stock_quantity ?? undefined,
+  points_earned: product?.points_earned ?? undefined,
+  image_url: product?.image_url ?? "",
+  is_active: product?.is_active ?? true,
+})
+
 
 export function ProductForm({ children, id }: ProductFormProps) {
   const [open, setOpen] = useState(false);
@@ -72,30 +80,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
 
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: {
-      name_en: "",
-      name_fr: "",
-      brand_id: null,
-      price: 0,
-      stock_quantity: null,
-      points_earned: null,
-      category_id: "",
-      image_url: "",
-      is_active: true,
-    },
-    values: productData
-      ? {
-          name_en: productData.name_en || "",
-          name_fr: productData.name_fr || "",
-          brand_id: productData.brand_id || null,
-          price: productData.price || 0,
-          stock_quantity: productData.stock_quantity,
-          points_earned: productData.points_earned,
-          category_id: productData.category_id || null,
-          image_url: productData.image_url || "",
-          is_active: productData.is_active ?? true,
-        }
-      : undefined,
+    defaultValues: getDefaultValues(productData)
   });
 
   const {
@@ -106,6 +91,13 @@ export function ProductForm({ children, id }: ProductFormProps) {
     setValue,
     watch,
   } = form;
+
+  useEffect(() => {
+    if (productData && open) {
+      reset(getDefaultValues(productData))
+    }
+  }, [productData, open, reset])
+
 
   const onSubmit = (values: ProductFormValues) => {
     try {
@@ -150,7 +142,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
             <FieldLabel htmlFor="name_en">Name (English)</FieldLabel>
             <Input {...register("name_en")} placeholder="Product name" />
             {errors.name_en && (
-              <p className="text-sm text-red-600 mt-1">
+              <p className="text-xs text-red-600 mt-1">
                 {errors.name_en.message}
               </p>
             )}
@@ -158,11 +150,16 @@ export function ProductForm({ children, id }: ProductFormProps) {
           <div>
             <FieldLabel htmlFor="name_fr">Name (French)</FieldLabel>
             <Input {...register("name_fr")} placeholder="Nom du produit" />
+            {errors.name_fr && (
+              <p className="text-xs text-red-600 mt-1">
+                {errors.name_fr.message}
+              </p>
+            )}
           </div>
           <div>
             <SingleFileUpload
               value={watch("image_url")}
-              onChange={(url) => setValue("image_url", url || "")}
+              onChange={(url) => setValue("image_url", url || "", { shouldValidate: true })}
               accept="image/*"
               label="Product Image"
               bucket="images"
@@ -175,10 +172,10 @@ export function ProductForm({ children, id }: ProductFormProps) {
             <div>
               <FieldLabel htmlFor="category">Category</FieldLabel>
               <Select
-                value={watch("category_id")?.toString() || ""}
-                onValueChange={(value) => setValue("category_id", value)}
+                value={watch("category_id")}
+                onValueChange={(value) => setValue("category_id", value , { shouldValidate: true })}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="w-full" data-testid="category-select">
                   <SelectValue placeholder="Select a category" />
                 </SelectTrigger>
                 <SelectContent>
@@ -193,7 +190,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
                 </SelectContent>
               </Select>
               {errors.category_id && (
-                <p className="text-sm text-red-600 mt-1">
+                <p className="text-xs text-red-600 mt-1">
                   {errors.category_id.message}
                 </p>
               )}
@@ -201,10 +198,10 @@ export function ProductForm({ children, id }: ProductFormProps) {
             <div>
               <FieldLabel htmlFor="brand">Brand</FieldLabel>
               <Select
-                value={watch("brand_id")?.toString() || ""}
-                onValueChange={(value) => setValue("brand_id", value || null)}
+                value={watch("brand_id")}
+                onValueChange={(value) => setValue("brand_id", value , { shouldValidate: true })}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="w-full" data-testid="brand-select">
                   <SelectValue placeholder="Select a brand" />
                 </SelectTrigger>
                 <SelectContent>
@@ -215,6 +212,11 @@ export function ProductForm({ children, id }: ProductFormProps) {
                   ))}
                 </SelectContent>
               </Select>
+              {errors.brand_id && (
+                <p className="text-xs text-red-600 mt-1">
+                  {errors.brand_id.message}
+                </p>
+              )}
             </div>
           </div>
 
@@ -228,7 +230,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
                 placeholder="0.00"
               />
               {errors.price && (
-                <p className="text-sm text-red-600 mt-1">
+                <p className="text-xs text-red-600 mt-1">
                   {errors.price.message}
                 </p>
               )}
@@ -240,6 +242,11 @@ export function ProductForm({ children, id }: ProductFormProps) {
                 {...register("stock_quantity", { valueAsNumber: true })}
                 placeholder="0"
               />
+              {errors.stock_quantity && (
+                <p className="text-xs text-red-600 mt-1">
+                  {errors.stock_quantity.message}
+                </p>
+              )}
             </div>
             <div>
               <FieldLabel htmlFor="points_earned">Points</FieldLabel>
@@ -248,12 +255,18 @@ export function ProductForm({ children, id }: ProductFormProps) {
                 {...register("points_earned", { valueAsNumber: true })}
                 placeholder="0"
               />
+              {errors.points_earned && (
+                <p className="text-xs text-red-600 mt-1">
+                  {errors.points_earned.message}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <Checkbox
               id="is_active"
+              data-testid="is_active-checkbox"
               checked={watch("is_active")}
               onCheckedChange={(checked) => {
                 setValue("is_active", checked === true, {

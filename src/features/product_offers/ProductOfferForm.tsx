@@ -27,14 +27,35 @@ import {
   useUpdateProductOffer,
 } from "./useProductOffers";
 
-const productOfferFormSchema = z.object({
-  product_id: z.string().min(1, "Product is required"),
-  offer_type: z.string().min(1, "Offer type is required").refine((value) => value === "percentage" || value === "flat", "Invalid offer type"),
-  offer_value: z.number().min(0, "Offer value must be at least 0"),
-  start_date: z.string().nullable().optional(),
-  end_date: z.string().nullable().optional(),
-  is_active: z.boolean(),
-});
+const productOfferFormSchema = z
+  .object({
+    product_id: z.string().min(1, "Product is required"),
+    offer_type: z
+      .string()
+      .min(1, "Offer type is required")
+      .refine(
+        (value) => value === "percentage" || value === "flat",
+        "Invalid offer type"
+      ),
+    offer_value: z.number().min(0, "Offer value must be at least 0"),
+    start_date: z.string().min(1, "Start date is required"),
+    end_date: z.string().min(1, "End date is required"),
+    is_active: z.boolean(),
+  })
+  .refine(
+    (data) => {
+      if (!data.start_date || !data.end_date) return true;
+
+      const start = new Date(data.start_date);
+      const end = new Date(data.end_date);
+
+      return start < end;
+    },
+    {
+      message: "End date must be later than start date",
+      path: ["end_date"],
+    }
+  );
 
 type ProductOfferFormData = z.infer<typeof productOfferFormSchema>;
 
@@ -57,9 +78,9 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
     defaultValues: {
       product_id: "",
       offer_type: "percentage",
-      offer_value: 0,
-      start_date: null,
-      end_date: null,
+      offer_value: undefined,
+      start_date: undefined,
+      end_date: undefined,
       is_active: true,
     },
   });
@@ -69,9 +90,13 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
       form.reset({
         product_id: offer.product_id ?? "",
         offer_type: offer.offer_type ?? "percentage",
-        offer_value: offer.offer_value ?? 0,
-        start_date: offer.start_date ? new Date(offer.start_date).toISOString().split('T')[0] : null,
-        end_date: offer.end_date ? new Date(offer.end_date).toISOString().split('T')[0] : null,
+        offer_value: offer.offer_value ?? undefined,
+        start_date: offer.start_date
+          ? new Date(offer.start_date).toISOString().split("T")[0]
+          : undefined,
+        end_date: offer.end_date
+          ? new Date(offer.end_date).toISOString().split("T")[0]
+          : undefined,
         is_active: offer.is_active ?? true,
       });
     }
@@ -118,10 +143,7 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
             <Select
               value={form.watch("product_id")}
               onValueChange={(value) => {
-                form.setValue("product_id", value, {
-                  shouldDirty: true,
-                  shouldTouch: true,
-                });
+                form.setValue("product_id", value, { shouldValidate: true });
               }}
             >
               <SelectTrigger className="w-full">
@@ -136,7 +158,7 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
               </SelectContent>
             </Select>
             {form.formState.errors.product_id && (
-              <p className="text-sm text-red-600">
+              <p className="text-xs text-red-600">
                 {form.formState.errors.product_id.message}
               </p>
             )}
@@ -163,7 +185,7 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
                 </SelectContent>
               </Select>
               {form.formState.errors.offer_type && (
-                <p className="text-sm text-red-600">
+                <p className="text-xs text-red-600">
                   {form.formState.errors.offer_type.message}
                 </p>
               )}
@@ -179,7 +201,7 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
                 placeholder="0"
               />
               {form.formState.errors.offer_value && (
-                <p className="text-sm text-red-600">
+                <p className="text-xs text-red-600">
                   {form.formState.errors.offer_value.message}
                 </p>
               )}
@@ -189,12 +211,26 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <FieldLabel htmlFor="start_date">Start Date</FieldLabel>
-              <Input id="start_date" type="date" {...form.register("start_date")} />
+              <Input
+                id="start_date"
+                type="date"
+                {...form.register("start_date")}
+              />
+              {form.formState.errors.start_date && (
+                <p className="text-xs text-red-600">
+                  {form.formState.errors.start_date.message}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
               <FieldLabel htmlFor="end_date">End Date</FieldLabel>
               <Input id="end_date" type="date" {...form.register("end_date")} />
+              {form.formState.errors.end_date && (
+                <p className="text-xs text-red-600">
+                  {form.formState.errors.end_date.message}
+                </p>
+              )}
             </div>
           </div>
 
@@ -228,8 +264,8 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
               {createOffer.isPending || updateOffer.isPending
                 ? "Saving..."
                 : id
-                  ? "Update Offer"
-                  : "Create Offer"}
+                ? "Update Offer"
+                : "Create Offer"}
             </Button>
           </div>
         </form>
