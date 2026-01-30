@@ -41,6 +41,7 @@ const productFormSchema = z.object({
   stock_quantity: z
     .number("Stock quantity is Required")
     .min(0, "Stock quantity must be at least 0"),
+  quantity_label: z.string().optional(),
   points_earned: z
     .number("Points earned is Required")
     .min(0, "Points earned must be at least 0"),
@@ -62,12 +63,12 @@ const getDefaultValues = (product?: any) => ({
   brand_id: product?.brand_id ?? "",
   category_id: product?.category_id ?? "",
   price: product?.price ?? undefined,
+  quantity_label: product?.quantity_label ?? "",
   stock_quantity: product?.stock_quantity ?? undefined,
   points_earned: product?.points_earned ?? undefined,
   image_url: product?.image_url ?? "",
   is_active: product?.is_active ?? true,
-})
-
+});
 
 export function ProductForm({ children, id }: ProductFormProps) {
   const [open, setOpen] = useState(false);
@@ -153,6 +154,18 @@ export function ProductForm({ children, id }: ProductFormProps) {
             {errors.name_fr && (
               <p className="text-xs text-red-600 mt-1">
                 {errors.name_fr.message}
+              </p>
+            )}
+          </div>
+          <div>
+            <FieldLabel htmlFor="quantity_label">Quantity Label</FieldLabel>
+            <Input
+              {...register("quantity_label")}
+              placeholder="e.g., 200g, 2X200g, 1kg"
+            />
+            {errors.quantity_label && (
+              <p className="text-xs text-red-600 mt-1">
+                {errors.quantity_label.message}
               </p>
             )}
           </div>
