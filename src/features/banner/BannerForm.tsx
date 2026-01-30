@@ -88,14 +88,14 @@ export function BannerForm({ id, children }: BannerFormProps) {
             <FieldLabel htmlFor="title">Title</FieldLabel>
             <Input id="title" {...form.register("title")} placeholder="Enter banner title" />
             {form.formState.errors.title && (
-              <p className="text-sm text-red-600">{form.formState.errors.title.message}</p>
+              <p className="text-xs text-red-600">{form.formState.errors.title.message}</p>
             )}
           </div>
 
           <div className="space-y-2">
             <SingleFileUpload
               value={form.watch("image")}
-              onChange={(url) => form.setValue("image", url || "", { shouldDirty: true, shouldTouch: true })}
+              onChange={(url) => form.setValue("image", url || "", { shouldValidate: true })}
               accept="image/*"
               label="Banner Image"
               bucket="images"

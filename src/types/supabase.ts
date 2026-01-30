@@ -882,6 +882,7 @@ export type Database = {
           name_fr: string
           points_earned: number | null
           price: number
+          quantity_label: string | null
           stock_quantity: number | null
           updated_at: string | null
         }
@@ -897,6 +898,7 @@ export type Database = {
           name_fr: string
           points_earned?: number | null
           price: number
+          quantity_label?: string | null
           stock_quantity?: number | null
           updated_at?: string | null
         }
@@ -912,6 +914,7 @@ export type Database = {
           name_fr?: string
           points_earned?: number | null
           price?: number
+          quantity_label?: string | null
           stock_quantity?: number | null
           updated_at?: string | null
         }

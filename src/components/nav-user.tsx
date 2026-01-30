@@ -47,6 +47,7 @@ export function NavUser({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
+              id="user-menu"
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
@@ -84,7 +85,7 @@ export function NavUser({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={handleLogout} disabled={logout.isPending}>
+            <DropdownMenuItem id="user-menu-logout" onClick={handleLogout} disabled={logout.isPending}>
               {logout.isPending ? (
                 <IconLoader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (

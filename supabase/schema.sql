@@ -617,6 +617,177 @@ END;$$;
 ALTER FUNCTION "public"."get_admin_dashboard_insights"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_agent_id uuid := auth.uid();
+  v_location_id uuid;
+  result jsonb;
+BEGIN
+  /* ----------------------------------------
+     1️⃣ Validate agent & fetch location
+  ---------------------------------------- */
+  SELECT assigned_location_id
+  INTO v_location_id
+  FROM profiles
+  WHERE id = v_agent_id
+    AND role = 'agent';
+
+  IF v_location_id IS NULL THEN
+    RAISE EXCEPTION 'Unauthorized: not an agent or no pickup location assigned';
+  END IF;
+
+  /* ----------------------------------------
+     2️⃣ Validate order belongs to agent location
+  ---------------------------------------- */
+  IF NOT EXISTS (
+    SELECT 1
+    FROM orders
+    WHERE id = p_order_id
+      AND pickup_location_id = v_location_id
+  ) THEN
+    RAISE EXCEPTION 'Access denied: order does not belong to your location';
+  END IF;
+
+  /* ----------------------------------------
+     3️⃣ Build full order detail
+  ---------------------------------------- */
+  SELECT jsonb_build_object(
+    'order', jsonb_build_object(
+      'order_id', o.id,
+      'order_number', o.order_number,
+      'status', o.status,
+      'payment_method', o.payment_method,
+      'subtotal_amount', o.subtotal_amount,
+      'tax_amount', o.tax_amount,
+      'service_charge_amount', o.service_charge_amount,
+      'total_amount', o.total_amount,
+      'total_points_redeemed', o.total_points_redeemed,
+      'created_at', o.created_at,
+      'cancelled_at', o.cancelled_at,
+      'cancelled_by', o.cancelled_by
+    ),
+
+    'customer', jsonb_build_object(
+      'customer_id', p.id,
+      'full_name', p.full_name,
+      'email', p.email,
+      'phone', p.pincode,          -- change if you store phone elsewhere
+      'address', p.address
+    ),
+
+    'pickup_location', jsonb_build_object(
+      'pickup_location_id', pl.id,
+      'name', pl.name,
+      'address', pl.address
+    ),
+
+    'items', COALESCE((
+      SELECT jsonb_agg(
+        jsonb_build_object(
+          'order_item_id', oi.id,
+          'product_id', pr.id,
+          'product_name_en', pr.name_en,
+          'product_name_fr', pr.name_fr,
+          'image_url', pr.image_url,
+          'quantity', oi.quantity,
+          'price_at_purchase', oi.price_at_purchase,
+          'points_earned_at_purchase', oi.points_earned_at_purchase,
+          'removed_by_agent', oi.removed_by_agent,
+          'removal_reason', oi.removal_reason
+        )
+        ORDER BY oi.created_at
+      )
+      FROM order_items oi
+      JOIN products pr ON pr.id = oi.product_id
+      WHERE oi.order_id = o.id
+    ), '[]'::jsonb)
+
+  )
+  INTO result
+  FROM orders o
+  JOIN profiles p ON p.id = o.user_id
+  JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+  WHERE o.id = p_order_id;
+
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status" DEFAULT NULL::"public"."order_status") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_agent_id uuid := auth.uid();
+  v_location_id uuid;
+  result jsonb;
+BEGIN
+  /* ----------------------------------------
+     1️⃣ Validate agent
+  ---------------------------------------- */
+  SELECT assigned_location_id
+  INTO v_location_id
+  FROM profiles
+  WHERE id = v_agent_id
+    AND role = 'agent';
+
+  IF v_location_id IS NULL THEN
+    RAISE EXCEPTION 'Unauthorized: not an agent or no pickup location assigned';
+  END IF;
+
+  /* ----------------------------------------
+     2️⃣ Fetch orders + customer details
+  ---------------------------------------- */
+  SELECT COALESCE(jsonb_agg(row_to_json(x)), '[]'::jsonb)
+  INTO result
+  FROM (
+    SELECT
+      o.id                AS order_id,
+      o.order_number,
+      o.status,
+      o.payment_method,
+      o.subtotal_amount,
+      o.tax_amount,
+      o.service_charge_amount,
+      o.total_amount,
+      o.total_points_redeemed,
+      o.created_at,
+
+      -- customer details
+      p.id                AS customer_id,
+      p.full_name         AS customer_name,
+      p.email             AS customer_email,
+
+      -- pickup location
+      pl.id               AS pickup_location_id,
+      pl.name             AS pickup_location_name,
+      pl.address          AS pickup_location_address
+
+    FROM orders o
+    JOIN profiles p ON p.id = o.user_id
+    JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+
+    WHERE o.pickup_location_id = v_location_id
+      AND (p_status IS NULL OR o.status = p_status)
+
+    ORDER BY o.created_at DESC
+  ) x;
+
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") RETURNS numeric
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1642,6 +1813,58 @@ CREATE TABLE IF NOT EXISTS "public"."point_transactions" (
 ALTER TABLE "public"."point_transactions" OWNER TO "postgres";
 
 
+CREATE OR REPLACE VIEW "public"."points_by_pickup_location" WITH ("security_invoker"='on') AS
+ SELECT "pl"."id" AS "pickup_location_id",
+    "pl"."name" AS "pickup_location_name",
+    COALESCE("sum"(("oi"."points_earned_at_purchase" * "oi"."quantity")), (0)::bigint) AS "total_points"
+   FROM (("public"."pickup_locations" "pl"
+     LEFT JOIN "public"."orders" "o" ON ((("o"."pickup_location_id" = "pl"."id") AND ("o"."status" = 'completed'::"public"."order_status"))))
+     LEFT JOIN "public"."order_items" "oi" ON ((("oi"."order_id" = "o"."id") AND ("oi"."removed_by_agent" = false))))
+  WHERE (("pl"."is_deleted" = false) AND ("pl"."is_active" = true))
+  GROUP BY "pl"."id", "pl"."name";
+
+
+ALTER VIEW "public"."points_by_pickup_location" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."products" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "image_url" "text",
+    "name_en" "text" NOT NULL,
+    "name_fr" "text" NOT NULL,
+    "price" numeric(10,2) NOT NULL,
+    "points_earned" integer DEFAULT 0,
+    "stock_quantity" integer DEFAULT 0,
+    "is_deleted" boolean DEFAULT false,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "category_id" "uuid",
+    "brand_id" "uuid",
+    "is_active" boolean DEFAULT true NOT NULL
+);
+
+
+ALTER TABLE "public"."products" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "public"."points_sold_by_brand_location" WITH ("security_invoker"='on') AS
+ SELECT "b"."id" AS "brand_id",
+    "b"."name_en" AS "brand_name",
+    "pl"."id" AS "pickup_location_id",
+    "pl"."name" AS "pickup_location_name",
+    "sum"(("oi"."points_earned_at_purchase" * "oi"."quantity")) AS "total_points_sold"
+   FROM (((("public"."orders" "o"
+     JOIN "public"."order_items" "oi" ON (("oi"."order_id" = "o"."id")))
+     JOIN "public"."products" "p" ON (("p"."id" = "oi"."product_id")))
+     JOIN "public"."brands" "b" ON (("b"."id" = "p"."brand_id")))
+     JOIN "public"."pickup_locations" "pl" ON (("pl"."id" = "o"."pickup_location_id")))
+  WHERE (("o"."status" = 'completed'::"public"."order_status") AND ("oi"."removed_by_agent" = false))
+  GROUP BY "b"."id", "b"."name_en", "pl"."id", "pl"."name";
+
+
+ALTER VIEW "public"."points_sold_by_brand_location" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."prepay_bonus_schedule" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "plan_type" "text" NOT NULL,
@@ -1708,26 +1931,6 @@ CREATE TABLE IF NOT EXISTS "public"."product_offers" (
 
 
 ALTER TABLE "public"."product_offers" OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "public"."products" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "image_url" "text",
-    "name_en" "text" NOT NULL,
-    "name_fr" "text" NOT NULL,
-    "price" numeric(10,2) NOT NULL,
-    "points_earned" integer DEFAULT 0,
-    "stock_quantity" integer DEFAULT 0,
-    "is_deleted" boolean DEFAULT false,
-    "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"(),
-    "category_id" "uuid",
-    "brand_id" "uuid",
-    "is_active" boolean DEFAULT true NOT NULL
-);
-
-
-ALTER TABLE "public"."products" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."profiles" (
@@ -2296,12 +2499,6 @@ CREATE POLICY "Agents create alternative requests" ON "public"."order_alternativ
 
 
 
-CREATE POLICY "Agents read own location orders" ON "public"."orders" FOR SELECT USING (("pickup_location_id" = ( SELECT "profiles"."assigned_location_id"
-   FROM "public"."profiles"
-  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'agent'::"public"."user_role")))));
-
-
-
 CREATE POLICY "Agents view own pickup location" ON "public"."pickup_locations" FOR SELECT USING ((("id" = ( SELECT "profiles"."assigned_location_id"
    FROM "public"."profiles"
   WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'agent'::"public"."user_role")))) AND ("is_deleted" = false)));
@@ -2477,6 +2674,10 @@ ALTER TABLE "public"."referrals" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER PUBLICATION "supabase_realtime" OWNER TO "postgres";
+
+
+
+
 
 
 ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."orders";
@@ -2709,6 +2910,18 @@ GRANT ALL ON FUNCTION "public"."get_admin_dashboard_insights"() TO "service_role
 
 
 
+GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "service_role";
@@ -2928,6 +3141,24 @@ GRANT ALL ON TABLE "public"."point_transactions" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."points_by_pickup_location" TO "anon";
+GRANT ALL ON TABLE "public"."points_by_pickup_location" TO "authenticated";
+GRANT ALL ON TABLE "public"."points_by_pickup_location" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."products" TO "anon";
+GRANT ALL ON TABLE "public"."products" TO "authenticated";
+GRANT ALL ON TABLE "public"."products" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."points_sold_by_brand_location" TO "anon";
+GRANT ALL ON TABLE "public"."points_sold_by_brand_location" TO "authenticated";
+GRANT ALL ON TABLE "public"."points_sold_by_brand_location" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."prepay_bonus_schedule" TO "anon";
 GRANT ALL ON TABLE "public"."prepay_bonus_schedule" TO "authenticated";
 GRANT ALL ON TABLE "public"."prepay_bonus_schedule" TO "service_role";
@@ -2949,12 +3180,6 @@ GRANT ALL ON TABLE "public"."prepay_plans" TO "service_role";
 GRANT ALL ON TABLE "public"."product_offers" TO "anon";
 GRANT ALL ON TABLE "public"."product_offers" TO "authenticated";
 GRANT ALL ON TABLE "public"."product_offers" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."products" TO "anon";
-GRANT ALL ON TABLE "public"."products" TO "authenticated";
-GRANT ALL ON TABLE "public"."products" TO "service_role";
 
 
 
