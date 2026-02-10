@@ -6,6 +6,16 @@ import { PAGE_SIZE } from "../../utils/constants";
 import type { Tables, TablesInsert, TablesUpdate } from "../../types/supabase";
 
 type Banner = Tables<"banners">;
+type BannerWithProducts = Banner & {
+  banner_products?: ({
+    id: string;
+    banner_id: string;
+    product_id: string;
+    created_at: string;
+  } & {
+    products: Pick<Tables<"products">, "id" | "name_en">;
+  })[];
+};
 type BannerInsert = TablesInsert<"banners">;
 type BannerUpdate = TablesUpdate<"banners">;
 
@@ -55,12 +65,12 @@ export function useBanners() {
 export function useBanner(id?: string | number, options?: object) {
   return useQuery({
     queryKey: ["banner", id],
-    queryFn: async (): Promise<Banner | null> => {
+    queryFn: async (): Promise<BannerWithProducts | null> => {
       if (!id) return null;
 
       const { data, error } = await supabase
         .from("banners")
-        .select("*")
+        .select("*, banner_products(product_id, products(id, name_en))")
         .eq("id", id)
         .single();
 
@@ -76,15 +86,35 @@ export function useCreateBanner() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (payload: BannerInsert) => {
-      const { data, error } = await supabase
+    mutationFn: async (payload: BannerInsert & { product_ids?: string[] }) => {
+      // First create the banner
+      const { data: banner, error: bannerError } = await supabase
         .from("banners")
-        .insert(payload)
+        .insert({
+          title: payload.title,
+          image: payload.image,
+          is_active: payload.is_active,
+        })
         .select()
         .single();
 
-      if (error) throw error;
-      return data;
+      if (bannerError) throw bannerError;
+
+      // Then create banner_products relationships if product_ids are provided
+      if (payload.product_ids && payload.product_ids.length > 0) {
+        const bannerProducts = payload.product_ids.map((product_id) => ({
+          banner_id: banner.id,
+          product_id,
+        }));
+
+        const { error: productsError } = await supabase
+          .from("banner_products")
+          .insert(bannerProducts);
+
+        if (productsError) throw productsError;
+      }
+
+      return banner;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["banners"] });
@@ -101,17 +131,48 @@ export function useUpdateBanner() {
       updates,
     }: {
       id: string | number;
-      updates: BannerUpdate;
+      updates: BannerUpdate & { product_ids?: string[] };
     }) => {
-      const { data, error } = await supabase
+      // First update the banner
+      const { data: banner, error: bannerError } = await supabase
         .from("banners")
-        .update(updates)
+        .update({
+          title: updates.title,
+          image: updates.image,
+          is_active: updates.is_active,
+        })
         .eq("id", id)
         .select()
         .single();
 
-      if (error) throw error;
-      return data;
+      if (bannerError) throw bannerError;
+
+      // Handle product relationships if product_ids is provided
+      if ("product_ids" in updates) {
+        // Delete existing banner_products
+        const { error: deleteError } = await supabase
+          .from("banner_products")
+          .delete()
+          .eq("banner_id", id);
+
+        if (deleteError) throw deleteError;
+
+        // Create new banner_products if product_ids are provided
+        if (updates.product_ids && updates.product_ids.length > 0) {
+          const bannerProducts = updates.product_ids.map((product_id) => ({
+            banner_id: id,
+            product_id,
+          }));
+
+          const { error: insertError } = await supabase
+            .from("banner_products")
+            .insert(bannerProducts);
+
+          if (insertError) throw insertError;
+        }
+      }
+
+      return banner;
     },
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ["banners"] });

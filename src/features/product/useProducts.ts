@@ -181,3 +181,30 @@ export function useDeleteProduct() {
     },
   });
 }
+
+/* ------------------------------------------------- */
+/* 🟦 FETCH ALL PRODUCTS (FOR DROPDOWNS)            */
+/* ------------------------------------------------- */
+export function useAllProducts(search?: string) {
+  return useQuery({
+    queryKey: ["all-products", search],
+    queryFn: async (): Promise<ProductWithRelations[]> => {
+      let query = supabase
+        .from("products")
+        .select("*,categories(name_en,name_fr),brands(name_en)")
+        .eq("is_deleted", false)
+        .order("name_en", { ascending: true })
+
+      // 🔍 Search
+      if (search) {
+        query = query.ilike("name_en", `%${search}%`);
+      }
+
+      const { data, error } = await query;
+
+      if (error) throw error;
+      return data ?? [];
+    },
+    placeholderData: (previousData) => previousData,
+  });
+}

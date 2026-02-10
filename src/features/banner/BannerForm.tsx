@@ -13,13 +13,24 @@ import {
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldLabel } from "@/components/ui/field";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ChevronDown } from "lucide-react";
 import { useBanner, useCreateBanner, useUpdateBanner } from "./useBanners";
+import { useAllProducts } from "../product/useProducts";
  import SingleFileUpload from "@/components/SingleFileUpload";
 
 const bannerFormSchema = z.object({
   title: z.string().min(1, "Title is required").min(2, "Title must be at least 2 characters"),
   image: z.string().min(1, "Image is required"),
   is_active: z.boolean(),
+  product_ids: z.array(z.string()).optional(),
 });
 
 type BannerFormData = z.infer<typeof bannerFormSchema>;
@@ -31,9 +42,12 @@ interface BannerFormProps {
 
 export function BannerForm({ id, children }: BannerFormProps) {
   const [open, setOpen] = useState(false);
+  const [productSearch, setProductSearch] = useState("");
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const createBanner = useCreateBanner();
   const updateBanner = useUpdateBanner();
   const { data: banner } = useBanner(id, { enabled: !!id && open });
+  const { data: productsData } = useAllProducts(productSearch);
 
   const checkboxId = useId();
 
@@ -43,6 +57,7 @@ export function BannerForm({ id, children }: BannerFormProps) {
       title: "",
       image: "",
       is_active: true,
+      product_ids: [],
     },
   });
 
@@ -52,6 +67,7 @@ export function BannerForm({ id, children }: BannerFormProps) {
         title: banner.title ?? "",
         image: banner.image ?? "",
         is_active: banner.is_active ?? true,
+        product_ids: banner.banner_products?.map((bp) => bp.product_id) ?? [],
       });
     }
   }, [banner, form]);
@@ -102,6 +118,82 @@ export function BannerForm({ id, children }: BannerFormProps) {
               folder="banner"
               error={form.formState.errors.image?.message}
             />
+          </div>
+
+          <div className="space-y-2">
+            <FieldLabel>Products</FieldLabel>
+            <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" className="w-full justify-between">
+                  {(form.watch("product_ids")?.length || 0) > 0
+                    ? `${form.watch("product_ids")?.length || 0} product(s) selected`
+                    : "Select products"}
+                  <ChevronDown className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-80 max-h-80 overflow-y-auto" align="start">
+                <DropdownMenuLabel>Select Products</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <div className="p-2" onClick={(e) => e.preventDefault()}>
+                  <Input
+                    placeholder="Search products..."
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    className="w-full"
+                    onClick={(e) => e.stopPropagation()}
+                    onFocus={(e) => e.stopPropagation()}
+                    onBlur={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    onKeyUp={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onMouseUp={(e) => e.stopPropagation()}
+                  />
+                </div>
+                <DropdownMenuSeparator />
+                <div className="max-h-48 overflow-y-auto">
+                  {(productsData || []).map((product) => {
+                    const isSelected = form.watch("product_ids")?.includes(product.id) || false;
+                    return (
+                      <DropdownMenuCheckboxItem
+                        key={product.id}
+                        checked={isSelected}
+                        onCheckedChange={(checked) => {
+                          const currentIds = form.watch("product_ids") || [];
+                          if (checked) {
+                            form.setValue("product_ids", [...currentIds, product.id], {
+                              shouldValidate: true,
+                            });
+                          } else {
+                            form.setValue(
+                              "product_ids",
+                              currentIds.filter((id) => id !== product.id),
+                              { shouldValidate: true }
+                            );
+                          }
+                        }}
+                        onSelect={(e) => e.preventDefault()}
+                      >
+                        {product.name_en}
+                      </DropdownMenuCheckboxItem>
+                    );
+                  })}
+                  {productsData?.length === 0 && (
+                    <div className="p-2 text-sm text-muted-foreground text-center">
+                      No products found
+                    </div>
+                  )}
+                </div>
+                <DropdownMenuSeparator />
+                <div className="flex justify-end p-2">
+                  <Button
+                    size="sm"
+                    onClick={() => setDropdownOpen(false)}
+                  >
+                    OK
+                  </Button>
+                </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
           <div className="flex items-center gap-2">

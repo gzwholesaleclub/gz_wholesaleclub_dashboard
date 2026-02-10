@@ -137,7 +137,8 @@ CREATE TYPE "public"."order_status" AS ENUM (
     'pending',
     'confirmed_by_agent',
     'completed',
-    'cancelled'
+    'cancelled',
+    'rejected'
 );
 
 
@@ -285,6 +286,106 @@ $$;
 
 
 ALTER FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_agent_id uuid := auth.uid();
+  v_agent_location uuid;
+  v_current_status public.order_status;
+BEGIN
+  /* ----------------------------------------
+     1️⃣ Validate agent
+  ---------------------------------------- */
+  SELECT assigned_location_id
+  INTO v_agent_location
+  FROM profiles
+  WHERE id = v_agent_id
+    AND role = 'agent';
+
+  IF v_agent_location IS NULL THEN
+    RAISE EXCEPTION 'Unauthorized: only agents can update order status';
+  END IF;
+
+  /* ----------------------------------------
+     2️⃣ Fetch order + validate location
+  ---------------------------------------- */
+  SELECT status
+  INTO v_current_status
+  FROM orders
+  WHERE id = p_order_id
+    AND pickup_location_id = v_agent_location;
+
+  IF v_current_status IS NULL THEN
+    RAISE EXCEPTION 'Order not found or does not belong to your location';
+  END IF;
+
+  /* ----------------------------------------
+     3️⃣ Final-state protection
+  ---------------------------------------- */
+  IF v_current_status IN ('cancelled', 'completed', 'rejected') THEN
+    RAISE EXCEPTION 'This order is already % and cannot be changed', v_current_status;
+  END IF;
+
+  /* ----------------------------------------
+     4️⃣ Transition rules
+  ---------------------------------------- */
+
+  -- pending → confirmed_by_agent OR rejected
+  IF v_current_status = 'pending' THEN
+    IF p_new_status NOT IN ('confirmed_by_agent', 'rejected') THEN
+      RAISE EXCEPTION 'Pending orders can only be confirmed or rejected';
+    END IF;
+  END IF;
+
+  -- confirmed_by_agent → completed
+  IF v_current_status = 'confirmed_by_agent' THEN
+    IF p_new_status <> 'completed' THEN
+      RAISE EXCEPTION 'Confirmed orders can only be completed';
+    END IF;
+  END IF;
+
+  /* ----------------------------------------
+     5️⃣ Reason validation
+  ---------------------------------------- */
+  IF p_new_status = 'rejected' THEN
+    IF p_reason IS NULL OR length(trim(p_reason)) = 0 THEN
+      RAISE EXCEPTION 'Rejection reason is required';
+    END IF;
+  ELSE
+    -- for non-rejection, reason must not be passed
+    IF p_reason IS NOT NULL THEN
+      RAISE EXCEPTION 'Reason can only be provided when rejecting an order';
+    END IF;
+  END IF;
+
+  /* ----------------------------------------
+     6️⃣ Apply update
+  ---------------------------------------- */
+  UPDATE orders
+  SET
+    status = p_new_status,
+    rejected_reason = CASE
+      WHEN p_new_status = 'rejected' THEN p_reason
+      ELSE NULL
+    END
+  WHERE id = p_order_id;
+
+  /* ----------------------------------------
+     7️⃣ Side effects (already handled by triggers)
+  ---------------------------------------- */
+  -- ✔ deduct_stock_on_confirm
+  -- ✔ orders_notification_trigger
+  -- ✔ order_points_trigger
+
+END;
+$$;
+
+
+ALTER FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."cancel_order"("p_order_id" "uuid") RETURNS "void"
@@ -620,8 +721,7 @@ ALTER FUNCTION "public"."get_admin_dashboard_insights"() OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_agent_id uuid := auth.uid();
   v_location_id uuid;
   result jsonb;
@@ -667,7 +767,8 @@ BEGIN
       'total_points_redeemed', o.total_points_redeemed,
       'created_at', o.created_at,
       'cancelled_at', o.cancelled_at,
-      'cancelled_by', o.cancelled_by
+      'cancelled_by', o.cancelled_by,
+      'rejected_reason',o.rejected_reason
     ),
 
     'customer', jsonb_build_object(
@@ -713,8 +814,7 @@ BEGIN
   WHERE o.id = p_order_id;
 
   RETURN result;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") OWNER TO "postgres";
@@ -723,8 +823,7 @@ ALTER FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") OWNER TO "
 CREATE OR REPLACE FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status" DEFAULT NULL::"public"."order_status") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_agent_id uuid := auth.uid();
   v_location_id uuid;
   result jsonb;
@@ -760,6 +859,14 @@ BEGIN
       o.total_points_redeemed,
       o.created_at,
 
+      /* 🆕 counts */
+      (
+        SELECT COUNT(*)
+        FROM order_items oi
+        WHERE oi.order_id = o.id
+          AND oi.removed_by_agent = false
+      ) AS item_count,
+
       -- customer details
       p.id                AS customer_id,
       p.full_name         AS customer_name,
@@ -781,11 +888,279 @@ BEGIN
   ) x;
 
   RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_checkout_details"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  result jsonb;
+BEGIN
+
+  SELECT jsonb_build_object(
+
+    /* ---------------- Pickup Locations ---------------- */
+    'pickup_locations', (
+      SELECT COALESCE(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', pl.id,
+            'name', pl.name,
+            'address', pl.address
+          )
+          ORDER BY pl.created_at DESC
+        ),
+        '[]'::jsonb
+      )
+      FROM pickup_locations pl
+      WHERE pl.is_active = true
+        AND pl.is_deleted = false
+    ),
+
+    /* ---------------- Order Items ---------------- */
+    'order_items', (
+      SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
+      FROM (
+        SELECT
+          p.id AS product_id,
+          p.name_en AS product_name,
+          ci.quantity AS qty,
+
+          /* unit price */
+          get_product_offer_price(p.id) AS offer_price,
+
+          /* total price per item */
+          ROUND(
+            get_product_offer_price(p.id) * ci.quantity,
+            2
+          )::numeric(10,2) AS total_price,
+
+          /* total points per item */
+          (p.points_earned * ci.quantity) AS total_points
+
+        FROM cart_items ci
+        JOIN products p ON p.id = ci.product_id
+        WHERE ci.user_id = v_user_id
+          AND p.is_active = true
+          AND p.is_deleted = false
+      ) x
+    ),
+
+    /* ---------------- Sub Total ---------------- */
+    'sub_total', (
+      SELECT COALESCE(
+        ROUND(SUM(
+          get_product_offer_price(p.id) * ci.quantity
+        ), 2),
+        0
+      )::numeric(10,2)
+      FROM cart_items ci
+      JOIN products p ON p.id = ci.product_id
+      WHERE ci.user_id = v_user_id
+        AND p.is_active = true
+        AND p.is_deleted = false
+    ),
+
+    /* ---------------- Total Points ---------------- */
+    'total_points', (
+      SELECT COALESCE(
+        SUM(p.points_earned * ci.quantity),
+        0
+      )
+      FROM cart_items ci
+      JOIN products p ON p.id = ci.product_id
+      WHERE ci.user_id = v_user_id
+        AND p.is_active = true
+        AND p.is_deleted = false
+    )
+
+  )
+  INTO result;
+
+  RETURN result;
+
 END;
 $$;
 
 
-ALTER FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") OWNER TO "postgres";
+ALTER FUNCTION "public"."get_checkout_details"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_home_data"("p_category_id" "uuid" DEFAULT NULL::"uuid", "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_kitchen_category_id uuid;
+  result jsonb;
+BEGIN
+  /* ----------------------------------------
+     0️⃣ Resolve Kitchen Equipment category
+  ---------------------------------------- */
+  SELECT id
+  INTO v_kitchen_category_id
+  FROM categories
+  WHERE name_en = 'Kitchen Equipment'
+    AND is_active = true
+    AND is_deleted = false
+  LIMIT 1;
+
+  /* ----------------------------------------
+     1️⃣ Build response
+  ---------------------------------------- */
+  SELECT jsonb_build_object(
+
+    /* ---------------- Banners ---------------- */
+    'banners', (
+      SELECT COALESCE(jsonb_agg(
+        jsonb_build_object('id', id, 'title', title, 'image', image)
+      ), '[]'::jsonb)
+      FROM banners
+      WHERE is_active = true AND is_deleted = false
+    ),
+
+    /* ---------------- Categories ---------------- */
+    'categories', (
+      SELECT COALESCE(jsonb_agg(
+        jsonb_build_object('id', id, 'name_en', name_en, 'name_fr', name_fr)
+      ), '[]'::jsonb)
+      FROM categories
+      WHERE is_active = true AND is_deleted = false
+    ),
+
+    /* ---------------- Pickup Locations ---------------- */
+    'pickup_locations', (
+      SELECT COALESCE(jsonb_agg(
+        jsonb_build_object('id', id, 'name', name, 'address', address)
+      ), '[]'::jsonb)
+      FROM pickup_locations
+      WHERE is_active = true AND is_deleted = false
+    ),
+
+    /* ---------------- Kitchen Equipment ---------------- */
+    'kitchen_equipment', (
+      SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
+      FROM (
+        SELECT
+          p.id,
+          p.name_en,
+          p.name_fr,
+          p.quantity_label,
+          p.price::numeric(10,2),
+          p.image_url,
+          p.stock_quantity,
+          po.offer_type,
+          po.offer_value,
+          ROUND(
+            GREATEST(
+              CASE
+                WHEN po.offer_type = 'percentage'
+                  THEN p.price - (p.price * po.offer_value / 100)
+                WHEN po.offer_type = 'flat'
+                  THEN p.price - po.offer_value
+                ELSE p.price
+              END,
+              0
+            ),
+            2
+          )::numeric(10,2) AS offer_price
+        FROM products p
+        LEFT JOIN product_offers po
+          ON po.product_id = p.id
+         AND po.is_active = true
+         AND po.is_deleted = false
+         AND po.start_date <= now()
+         AND (po.end_date IS NULL OR po.end_date >= now())
+        WHERE p.is_active = true
+          AND p.is_deleted = false
+          AND p.category_id = v_kitchen_category_id
+        LIMIT 8
+      ) x
+    ),
+
+    /* ---------------- Products ---------------- */
+    'products', (
+      SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
+      FROM (
+        SELECT
+          p.id,
+          p.name_en,
+          p.name_fr,
+          p.quantity_label,
+          p.price::numeric(10,2),
+          p.image_url,
+          p.stock_quantity,
+          po.offer_type,
+          po.offer_value,
+          ROUND(
+            GREATEST(
+              CASE
+                WHEN po.offer_type = 'percentage'
+                  THEN p.price - (p.price * po.offer_value / 100)
+                WHEN po.offer_type = 'flat'
+                  THEN p.price - po.offer_value
+                ELSE p.price
+              END,
+              0
+            ),
+            2
+          )::numeric(10,2) AS offer_price
+        FROM products p
+        LEFT JOIN product_offers po
+          ON po.product_id = p.id
+         AND po.is_active = true
+         AND po.is_deleted = false
+         AND po.start_date <= now()
+         AND (po.end_date IS NULL OR po.end_date >= now())
+        WHERE p.is_active = true
+          AND p.is_deleted = false
+
+            /* ✅ Category Filter */
+  AND (
+    p_category_id IS NULL
+    OR p.category_id = p_category_id
+  )
+
+          /* 🔍 GLOBAL SEARCH */
+          AND (
+            p_search IS NULL
+            OR p.name_en ILIKE '%' || p_search || '%'
+          )
+
+          /* 🧠 SEARCH OVERRIDES CATEGORY & FREQUENTLY BOUGHT */
+          AND (
+            p_search IS NOT NULL
+            OR (
+              p_search IS NULL
+              AND p.id IN (
+                SELECT oi.product_id
+                FROM order_items oi
+                JOIN orders o ON o.id = oi.order_id
+                WHERE o.status = 'completed'
+                  AND oi.removed_by_agent = false
+                GROUP BY oi.product_id
+                ORDER BY SUM(oi.quantity) DESC
+              )
+            )
+          )
+      ORDER BY p.created_at DESC   -- recommended
+      LIMIT 8
+      ) x
+    )
+
+  )
+  INTO result;
+
+  RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") RETURNS numeric
@@ -845,6 +1220,225 @@ $$;
 
 
 ALTER FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  result jsonb;
+BEGIN
+
+  -- 1️⃣ Validate banner exists & active
+  IF NOT EXISTS (
+    SELECT 1
+    FROM banners
+    WHERE id = p_banner_id
+      AND is_active = true
+      AND is_deleted = false
+  ) THEN
+    RAISE EXCEPTION 'Banner not found or inactive';
+  END IF;
+
+  -- 2️⃣ Fetch products linked to banner
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', p.id,
+        'name_en', p.name_en,
+        'name_fr', p.name_fr,
+        'image_url', p.image_url,
+        'base_price', p.price,
+        'offer_price', get_product_offer_price(p.id),
+        'points_earned', p.points_earned,
+        'stock_quantity', p.stock_quantity
+      )
+    ),
+    '[]'::jsonb
+  )
+  INTO result
+  FROM banner_products bp
+  JOIN products p ON p.id = bp.product_id
+  WHERE bp.banner_id = p_banner_id
+    AND p.is_active = true
+    AND p.is_deleted = false;
+
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_products_categories"("p_category_id" "uuid" DEFAULT NULL::"uuid", "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  result jsonb;
+BEGIN
+
+  SELECT jsonb_build_object(
+
+    /* ---------------- Categories ---------------- */
+    'categories', (
+      SELECT COALESCE(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', c.id,
+            'name_en', c.name_en,
+            'name_fr', c.name_fr
+          )
+          ORDER BY c.created_at DESC
+        ),
+        '[]'::jsonb
+      )
+      FROM categories c
+      WHERE c.is_active = true
+        AND c.is_deleted = false
+    ),
+
+    /* ---------------- Products ---------------- */
+    'products', (
+      SELECT COALESCE(
+        jsonb_agg(x),
+        '[]'::jsonb
+      )
+      FROM (
+        SELECT
+          p.id,
+          p.name_en,
+          p.name_fr,
+          p.quantity_label,
+          p.price::numeric(10,2),
+          p.image_url,
+          p.stock_quantity,
+          p.points_earned,
+          get_product_offer_price(p.id) AS offer_price
+        FROM products p
+        WHERE p.is_active = true
+          AND p.is_deleted = false
+
+          /* ✅ Category Filter */
+          AND (
+            p_category_id IS NULL
+            OR p.category_id = p_category_id
+          )
+
+          /* 🔍 Search Filter */
+          AND (
+            p_search IS NULL
+            OR p.name_en ILIKE '%' || p_search || '%'
+          )
+
+        ORDER BY p.created_at DESC
+      ) x
+    )
+
+  )
+  INTO result;
+
+  RETURN result;
+
+END;$$;
+
+
+ALTER FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_search" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_profile"() RETURNS json
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  -- profile fields
+  v_full_name text;
+  v_referral_code text;
+  v_membership_id text;
+  v_membership_type membership_type;
+  v_membership_status membership_status;
+
+  -- points summary
+  v_available_points integer;
+  v_lifetime_points integer;
+  v_redeemed_points integer;
+  v_lifetime_savings numeric(10,2);
+BEGIN
+  /* -----------------------------
+     1️⃣ Fetch profile data
+  ----------------------------- */
+  SELECT
+    full_name,
+    referral_code,
+    membership_id,
+    membership_type,
+    membership_status,
+    total_points
+  INTO
+    v_full_name,
+    v_referral_code,
+    v_membership_id,
+    v_membership_type,
+    v_membership_status,
+    v_available_points
+  FROM profiles
+  WHERE id = auth.uid();
+
+  IF v_membership_id IS NULL THEN
+    RAISE EXCEPTION 'Profile not found';
+  END IF;
+
+  /* -----------------------------
+     2️⃣ Lifetime earned points
+  ----------------------------- */
+  SELECT COALESCE(SUM(point), 0)
+  INTO v_lifetime_points
+  FROM point_transactions
+  WHERE user_id = auth.uid()
+    AND transaction_type IN (
+      'purchase_earned',
+      'weekly_bonus',
+      'referral_bonus'
+    );
+
+  /* -----------------------------
+     3️⃣ Redeemed points
+  ----------------------------- */
+  SELECT COALESCE(SUM(ABS(point)), 0)
+  INTO v_redeemed_points
+  FROM point_transactions
+  WHERE user_id = auth.uid()
+    AND transaction_type = 'redeemed_for_purchase';
+
+  /* -----------------------------
+     4️⃣ Savings (100 pts = 1 currency unit)
+  ----------------------------- */
+  v_lifetime_savings := (v_redeemed_points / 100.0);
+
+  /* -----------------------------
+     5️⃣ Return combined profile
+  ----------------------------- */
+  RETURN json_build_object(
+    'profile', json_build_object(
+      'full_name', v_full_name,
+      'referral_code', v_referral_code,
+      'membership_id', v_membership_id,
+      'membership_type', v_membership_type,
+      'membership_status', v_membership_status
+    ),
+    'points', json_build_object(
+      'available_points', v_available_points,
+      'lifetime_points', v_lifetime_points,
+      'redeemed_points', v_redeemed_points,
+      'lifetime_savings', v_lifetime_savings
+    )
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_profile"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_points_summary"() RETURNS json
@@ -1118,16 +1712,28 @@ END;$$;
 ALTER FUNCTION "public"."pay_with_points"("p_order_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$DECLARE
+    AS $$
+DECLARE
   v_order_id uuid;
   v_order_number text;
-  r jsonb;
+  r RECORD;
 BEGIN
   /* ----------------------------------------
-     1️⃣ Create order
+     1️⃣ Validate cart is not empty
+  ---------------------------------------- */
+  IF NOT EXISTS (
+    SELECT 1
+    FROM cart_items
+    WHERE user_id = auth.uid()
+  ) THEN
+    RAISE EXCEPTION 'Cart is empty';
+  END IF;
+
+  /* ----------------------------------------
+     2️⃣ Create order
   ---------------------------------------- */
   INSERT INTO orders (
     user_id,
@@ -1145,9 +1751,18 @@ BEGIN
   INTO v_order_id, v_order_number;
 
   /* ----------------------------------------
-     2️⃣ Insert order items (OFFER PRICE APPLIED)
+     3️⃣ Move cart_items → order_items
+        (apply offer price)
   ---------------------------------------- */
-  FOR r IN SELECT * FROM jsonb_array_elements(p_items)
+  FOR r IN
+    SELECT
+      ci.product_id,
+      ci.quantity
+    FROM cart_items ci
+    JOIN products p ON p.id = ci.product_id
+    WHERE ci.user_id = auth.uid()
+      AND p.is_active = true
+      AND p.is_deleted = false
   LOOP
     INSERT INTO order_items (
       order_id,
@@ -1159,32 +1774,37 @@ BEGIN
     SELECT
       v_order_id,
       p.id,
-      (r->>'quantity')::int,
-      get_product_offer_price(p.id),   -- ✅ OFFER PRICE
+      r.quantity,
+      get_product_offer_price(p.id), -- ✅ safe pricing
       p.points_earned
     FROM products p
-    WHERE p.id = (r->>'product_id')::uuid
-      AND p.is_active = true
-      AND p.is_deleted = false;
+    WHERE p.id = r.product_id;
   END LOOP;
 
   /* ----------------------------------------
-     3️⃣ Recalculate order total
+     4️⃣ Recalculate order total
   ---------------------------------------- */
   PERFORM recalculate_order_total(v_order_id);
 
   /* ----------------------------------------
-     4️⃣ Return response
+     5️⃣ Clear cart
+  ---------------------------------------- */
+  DELETE FROM cart_items
+  WHERE user_id = auth.uid();
+
+  /* ----------------------------------------
+     6️⃣ Return response
   ---------------------------------------- */
   RETURN jsonb_build_object(
     'order_id', v_order_id,
     'order_number', v_order_number,
     'status', 'pending'
   );
-END;$$;
+END;
+$$;
 
 
-ALTER FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."prepay_notifications_trigger"() RETURNS "trigger"
@@ -1565,6 +2185,17 @@ SET default_tablespace = '';
 SET default_table_access_method = "heap";
 
 
+CREATE TABLE IF NOT EXISTS "public"."banner_products" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "banner_id" "uuid" NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"()
+);
+
+
+ALTER TABLE "public"."banner_products" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."banners" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "title" "text" NOT NULL,
@@ -1775,7 +2406,8 @@ CREATE TABLE IF NOT EXISTS "public"."orders" (
     "tax_amount" numeric(10,2),
     "service_charge_amount" numeric(10,2),
     "cancelled_at" timestamp with time zone,
-    "cancelled_by" "public"."user_role"
+    "cancelled_by" "public"."user_role",
+    "rejected_reason" "text"
 );
 
 ALTER TABLE ONLY "public"."orders" REPLICA IDENTITY FULL;
@@ -1840,7 +2472,8 @@ CREATE TABLE IF NOT EXISTS "public"."products" (
     "updated_at" timestamp with time zone DEFAULT "now"(),
     "category_id" "uuid",
     "brand_id" "uuid",
-    "is_active" boolean DEFAULT true NOT NULL
+    "is_active" boolean DEFAULT true NOT NULL,
+    "quantity_label" "text"
 );
 
 
@@ -1980,6 +2613,16 @@ ALTER TABLE "public"."referrals" OWNER TO "postgres";
 
 
 ALTER TABLE ONLY "public"."charges_config" ALTER COLUMN "id" SET DEFAULT "nextval"('"public"."charges_config_id_seq"'::"regclass");
+
+
+
+ALTER TABLE ONLY "public"."banner_products"
+    ADD CONSTRAINT "banner_products_banner_id_product_id_key" UNIQUE ("banner_id", "product_id");
+
+
+
+ALTER TABLE ONLY "public"."banner_products"
+    ADD CONSTRAINT "banner_products_pkey" PRIMARY KEY ("id");
 
 
 
@@ -2202,6 +2845,16 @@ CREATE OR REPLACE TRIGGER "trg_referral_bonus" AFTER UPDATE ON "public"."referra
 
 
 
+ALTER TABLE ONLY "public"."banner_products"
+    ADD CONSTRAINT "banner_products_banner_id_fkey" FOREIGN KEY ("banner_id") REFERENCES "public"."banners"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."banner_products"
+    ADD CONSTRAINT "banner_products_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."cart_items"
     ADD CONSTRAINT "cart_items_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id");
 
@@ -2414,6 +3067,10 @@ CREATE POLICY "Admin can view all pickup locations" ON "public"."pickup_location
 
 
 
+CREATE POLICY "Admins can add banner products" ON "public"."banner_products" FOR INSERT WITH CHECK ("public"."is_admin"());
+
+
+
 CREATE POLICY "Admins can add banners" ON "public"."banners" FOR INSERT WITH CHECK ("public"."is_admin"());
 
 
@@ -2426,7 +3083,15 @@ CREATE POLICY "Admins can add product_offers" ON "public"."product_offers" FOR I
 
 
 
+CREATE POLICY "Admins can delete banner products" ON "public"."banner_products" FOR DELETE USING ("public"."is_admin"());
+
+
+
 CREATE POLICY "Admins can insert charges config" ON "public"."charges_config" FOR INSERT WITH CHECK ("public"."is_admin"());
+
+
+
+CREATE POLICY "Admins can update banner products" ON "public"."banner_products" FOR UPDATE USING ("public"."is_admin"());
 
 
 
@@ -2525,6 +3190,10 @@ CREATE POLICY "Authenticated users read active product offers" ON "public"."prod
 
 
 
+CREATE POLICY "Authenticated users read banner products" ON "public"."banner_products" FOR SELECT TO "authenticated" USING (true);
+
+
+
 CREATE POLICY "Customers manage cart" ON "public"."cart_items" USING (("user_id" = "auth"."uid"()));
 
 
@@ -2583,10 +3252,6 @@ CREATE POLICY "Members can create orders" ON "public"."orders" FOR INSERT WITH C
 
 
 
-CREATE POLICY "Public read categories" ON "public"."categories" FOR SELECT USING (("is_deleted" = false));
-
-
-
 CREATE POLICY "Public read products" ON "public"."products" FOR SELECT USING (("is_deleted" = false));
 
 
@@ -2609,6 +3274,13 @@ CREATE POLICY "Users read own referrals" ON "public"."referrals" FOR SELECT USIN
 
 CREATE POLICY "Users update own notifications" ON "public"."notifications" FOR UPDATE USING (("user_id" = "auth"."uid"()));
 
+
+
+CREATE POLICY "Users update own profile" ON "public"."profiles" FOR UPDATE USING (("id" = "auth"."uid"())) WITH CHECK (("id" = "auth"."uid"()));
+
+
+
+ALTER TABLE "public"."banner_products" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."banners" ENABLE ROW LEVEL SECURITY;
@@ -2880,6 +3552,12 @@ GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integ
 
 
 
+GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "service_role";
@@ -2922,9 +3600,39 @@ GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_sta
 
 
 
+GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "anon";
+GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_search" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_search" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_search" "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_profile"() TO "anon";
+GRANT ALL ON FUNCTION "public"."get_profile"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_profile"() TO "service_role";
 
 
 
@@ -2971,9 +3679,9 @@ GRANT ALL ON FUNCTION "public"."pay_with_points"("p_order_id" "uuid") TO "servic
 
 
 
-GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") TO "anon";
-GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method", "p_items" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method") TO "anon";
+GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method") TO "service_role";
 
 
 
@@ -3042,6 +3750,12 @@ GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid"
 
 
 
+
+
+
+GRANT ALL ON TABLE "public"."banner_products" TO "anon";
+GRANT ALL ON TABLE "public"."banner_products" TO "authenticated";
+GRANT ALL ON TABLE "public"."banner_products" TO "service_role";
 
 
 
