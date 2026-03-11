@@ -219,8 +219,9 @@ ALTER TYPE "public"."user_role" OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-BEGIN
+    AS $$BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   -- ✅ Only customers can activate membership
   IF NOT EXISTS (
     SELECT 1
@@ -249,8 +250,7 @@ BEGIN
     membership_start_date = CURRENT_DATE,
     membership_end_date = CURRENT_DATE + INTERVAL '12 months'
   WHERE id = p_user_id;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid") OWNER TO "postgres";
@@ -291,12 +291,13 @@ ALTER FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_
 CREATE OR REPLACE FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text" DEFAULT NULL::"text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_agent_id uuid := auth.uid();
   v_agent_location uuid;
   v_current_status public.order_status;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      1️⃣ Validate agent
   ---------------------------------------- */
@@ -381,11 +382,37 @@ BEGIN
   -- ✔ orders_notification_trigger
   -- ✔ order_points_trigger
 
+END;$$;
+
+
+ALTER FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."assert_not_blocked"() RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    AS $$
+DECLARE
+  v_user uuid;
+BEGIN
+  v_user := auth.uid();
+
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM profiles
+    WHERE id = v_user
+      AND blocked = true
+  ) THEN
+    RAISE EXCEPTION 'Account is blocked';
+  END IF;
 END;
 $$;
 
 
-ALTER FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."assert_not_blocked"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."cancel_order"("p_order_id" "uuid") RETURNS "void"
@@ -398,6 +425,8 @@ CREATE OR REPLACE FUNCTION "public"."cancel_order"("p_order_id" "uuid") RETURNS 
   v_order_owner uuid;
   v_message text;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      1️⃣ Fetch actor role
   ---------------------------------------- */
@@ -726,6 +755,8 @@ CREATE OR REPLACE FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid"
   v_location_id uuid;
   result jsonb;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      1️⃣ Validate agent & fetch location
   ---------------------------------------- */
@@ -828,6 +859,8 @@ CREATE OR REPLACE FUNCTION "public"."get_agent_orders"("p_status" "public"."orde
   v_location_id uuid;
   result jsonb;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      1️⃣ Validate agent
   ---------------------------------------- */
@@ -897,11 +930,12 @@ ALTER FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") O
 CREATE OR REPLACE FUNCTION "public"."get_checkout_details"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_user_id uuid := auth.uid();
   result jsonb;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
 
   SELECT jsonb_build_object(
 
@@ -985,8 +1019,7 @@ BEGIN
 
   RETURN result;
 
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_checkout_details"() OWNER TO "postgres";
@@ -999,6 +1032,8 @@ CREATE OR REPLACE FUNCTION "public"."get_home_data"("p_category_id" "uuid" DEFAU
   v_kitchen_category_id uuid;
   result jsonb;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      0️⃣ Resolve Kitchen Equipment category
   ---------------------------------------- */
@@ -1166,12 +1201,13 @@ ALTER FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text
 CREATE OR REPLACE FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") RETURNS numeric
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_price numeric(10,2);
   v_offer record;
   v_discount numeric(10,2) := 0;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      1️⃣ Base product price
   ---------------------------------------- */
@@ -1215,8 +1251,7 @@ BEGIN
      4️⃣ Final price (never negative)
   ---------------------------------------- */
   RETURN GREATEST(v_price - v_discount, 0);
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") OWNER TO "postgres";
@@ -1225,10 +1260,11 @@ ALTER FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") OWNER T
 CREATE OR REPLACE FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   result jsonb;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
 
   -- 1️⃣ Validate banner exists & active
   IF NOT EXISTS (
@@ -1265,8 +1301,7 @@ BEGIN
     AND p.is_deleted = false;
 
   RETURN result;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") OWNER TO "postgres";
@@ -1278,7 +1313,9 @@ CREATE OR REPLACE FUNCTION "public"."get_products_categories"("p_category_id" "u
     AS $$DECLARE
   result jsonb;
 BEGIN
-
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
+  
   SELECT jsonb_build_object(
 
     /* ---------------- Categories ---------------- */
@@ -1350,8 +1387,7 @@ ALTER FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_sea
 CREATE OR REPLACE FUNCTION "public"."get_profile"() RETURNS json
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   -- profile fields
   v_full_name text;
   v_referral_code text;
@@ -1365,6 +1401,8 @@ DECLARE
   v_redeemed_points integer;
   v_lifetime_savings numeric(10,2);
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* -----------------------------
      1️⃣ Fetch profile data
   ----------------------------- */
@@ -1434,8 +1472,7 @@ BEGIN
       'lifetime_savings', v_lifetime_savings
     )
   );
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_profile"() OWNER TO "postgres";
@@ -1551,6 +1588,18 @@ COMMENT ON FUNCTION "public"."is_admin"() IS 'Returns true if the current authen
 
 
 
+CREATE OR REPLACE FUNCTION "public"."is_blocked"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    AS $$
+  SELECT blocked
+  FROM public.profiles
+  WHERE id = auth.uid();
+$$;
+
+
+ALTER FUNCTION "public"."is_blocked"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."order_points_trigger"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     AS $$
@@ -1629,6 +1678,8 @@ CREATE OR REPLACE FUNCTION "public"."pay_with_points"("p_order_id" "uuid") RETUR
   v_required_points integer;
   v_available_points integer;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      1️⃣ Validate agent & order ownership
   ---------------------------------------- */
@@ -1715,12 +1766,13 @@ ALTER FUNCTION "public"."pay_with_points"("p_order_id" "uuid") OWNER TO "postgre
 CREATE OR REPLACE FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_order_id uuid;
   v_order_number text;
   r RECORD;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      1️⃣ Validate cart is not empty
   ---------------------------------------- */
@@ -1800,8 +1852,7 @@ BEGIN
     'order_number', v_order_number,
     'status', 'pending'
   );
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."place_order"("p_pickup_location_id" "uuid", "p_payment_method" "public"."payment_method") OWNER TO "postgres";
@@ -2014,12 +2065,13 @@ ALTER FUNCTION "public"."referral_bonus_trigger"() OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_order_id uuid;
   v_product_id uuid;
   v_quantity int;
 BEGIN
+  /*is blocked user check */
+  PERFORM assert_not_blocked();
   /* ----------------------------------------
      1️⃣ Validate action
   ---------------------------------------- */
@@ -2082,8 +2134,7 @@ BEGIN
     status = 'resolved',
     updated_at = now()
   WHERE id = p_request_id;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") OWNER TO "postgres";
@@ -3194,7 +3245,7 @@ CREATE POLICY "Authenticated users read banner products" ON "public"."banner_pro
 
 
 
-CREATE POLICY "Customers manage cart" ON "public"."cart_items" USING (("user_id" = "auth"."uid"()));
+CREATE POLICY "Customers manage cart" ON "public"."cart_items" USING ((("user_id" = "auth"."uid"()) AND (NOT "public"."is_blocked"())));
 
 
 
@@ -3202,9 +3253,9 @@ CREATE POLICY "Customers read own membership payments" ON "public"."membership_p
 
 
 
-CREATE POLICY "Customers read own order items" ON "public"."order_items" FOR SELECT USING (("order_id" IN ( SELECT "orders"."id"
+CREATE POLICY "Customers read own order items" ON "public"."order_items" FOR SELECT USING ((("order_id" IN ( SELECT "orders"."id"
    FROM "public"."orders"
-  WHERE ("orders"."user_id" = "auth"."uid"()))));
+  WHERE ("orders"."user_id" = "auth"."uid"()))) AND (NOT "public"."is_blocked"())));
 
 
 
@@ -3248,7 +3299,7 @@ CREATE POLICY "Customers view own prepay plans" ON "public"."prepay_plans" FOR S
 
 CREATE POLICY "Members can create orders" ON "public"."orders" FOR INSERT WITH CHECK ((("user_id" = "auth"."uid"()) AND (EXISTS ( SELECT 1
    FROM "public"."profiles"
-  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."membership_status" = 'active'::"public"."membership_status"))))));
+  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."membership_status" = 'active'::"public"."membership_status")))) AND (NOT "public"."is_blocked"())));
 
 
 
@@ -3260,7 +3311,7 @@ CREATE POLICY "Users can read own profile" ON "public"."profiles" FOR SELECT TO 
 
 
 
-CREATE POLICY "Users manage own favorites" ON "public"."favorites" USING (("user_id" = "auth"."uid"())) WITH CHECK (("user_id" = "auth"."uid"()));
+CREATE POLICY "Users manage own favorites" ON "public"."favorites" USING ((("user_id" = "auth"."uid"()) AND (NOT "public"."is_blocked"()))) WITH CHECK ((("user_id" = "auth"."uid"()) AND (NOT "public"."is_blocked"())));
 
 
 
@@ -3276,7 +3327,7 @@ CREATE POLICY "Users update own notifications" ON "public"."notifications" FOR U
 
 
 
-CREATE POLICY "Users update own profile" ON "public"."profiles" FOR UPDATE USING (("id" = "auth"."uid"())) WITH CHECK (("id" = "auth"."uid"()));
+CREATE POLICY "Users update own profile" ON "public"."profiles" FOR UPDATE USING ((("id" = "auth"."uid"()) AND (NOT "public"."is_blocked"()))) WITH CHECK ((("id" = "auth"."uid"()) AND (NOT "public"."is_blocked"())));
 
 
 
@@ -3558,6 +3609,12 @@ GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", 
 
 
 
+GRANT ALL ON FUNCTION "public"."assert_not_blocked"() TO "anon";
+GRANT ALL ON FUNCTION "public"."assert_not_blocked"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."assert_not_blocked"() TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "service_role";
@@ -3658,6 +3715,12 @@ GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_admin"() TO "anon";
 GRANT ALL ON FUNCTION "public"."is_admin"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."is_admin"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."is_blocked"() TO "anon";
+GRANT ALL ON FUNCTION "public"."is_blocked"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."is_blocked"() TO "service_role";
 
 
 

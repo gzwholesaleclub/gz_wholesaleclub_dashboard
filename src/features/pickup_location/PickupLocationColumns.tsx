@@ -68,18 +68,18 @@ export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
     accessorKey: "address",
     header: "Address",
   },
-  {
-    accessorKey: "agent_user_id",
-    header: "Assigned Agent",
-    cell: ({ row }) => {
-      const agent = row.original.profiles;
-      return (
-        <span className="text-sm text-gray-600">
-          {agent?.full_name || 'Unassigned'}
-        </span>
-      );
-    },
-  },
+  // {
+  //   accessorKey: "agent_user_id",
+  //   header: "Assigned Agent",
+  //   cell: ({ row }) => {
+  //     const agent = row.original.profiles;
+  //     return (
+  //       <span className="text-sm text-gray-600">
+  //         {agent?.full_name || 'Unassigned'}
+  //       </span>
+  //     );
+  //   },
+  // },
   {
     id: "status",
     header: "Status",
