@@ -20,7 +20,8 @@ import {
 } from "@/components/ui/dialog";
 import { useCreateAgent } from "./useAgents";
 import { useAllPickupLocations } from "../pickup_location/usePickupLocations";
-import { FieldLabel } from "@/components/ui/field";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { toast } from "sonner";
 
 const createAgentFormSchema = z
   .object({
@@ -28,6 +29,7 @@ const createAgentFormSchema = z
     password: z.string().min(6, "Password must be at least 6 characters"),
     confirmPassword: z.string().min(6, "Password must be at least 6 characters"),
     location_id: z.string().min(1, "Location is required"),
+    full_name: z.string().min(1, "Full name is required"),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords don't match",
@@ -50,6 +52,7 @@ export function CreateAgentForm({ children }: CreateAgentFormProps) {
     password: "",
     confirmPassword: "",
     location_id: "",
+    full_name: ""
   };
 
   const form = useForm<CreateAgentFormData>({
@@ -59,12 +62,16 @@ export function CreateAgentForm({ children }: CreateAgentFormProps) {
 
   const onSubmit = (data: CreateAgentFormData) => {
     const { confirmPassword, ...agentData } = data;
-    
+
     createAgent.mutate(agentData, {
       onSuccess: () => {
         setOpen(false);
         form.reset();
+        toast.success("Agent created successfully");
       },
+      onError: (error) => {
+        toast.error(error.message || "Failed to create agent");
+      }
     });
   };
 
@@ -82,93 +89,112 @@ export function CreateAgentForm({ children }: CreateAgentFormProps) {
         <DialogHeader>
           <DialogTitle>Create New Agent</DialogTitle>
         </DialogHeader>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <FieldLabel htmlFor="email">Email</FieldLabel>
-            <Input
-              id="email"
-              type="email"
-              {...form.register("email")}
-              placeholder="Enter email address"
-              disabled={form.formState.isSubmitting}
-            />
-            {form.formState.errors.email && (
-              <p className="text-sm text-red-600">
-                {form.formState.errors.email.message}
-              </p>
-            )}
-          </div>
+        <form onSubmit={form.handleSubmit(onSubmit)}>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="full_name">Full Name</FieldLabel>
+              <Input
+                id="full_name"
+                type="text"
+                {...form.register("full_name")}
+                placeholder="Enter full name"
+                disabled={createAgent.isPending}
+              />
+              {form.formState.errors.full_name && (
+                <FieldError>
+                  {form.formState.errors.full_name.message}
+                </FieldError>
+              )}
+            </Field>
 
-          <div>
-            <FieldLabel htmlFor="password">Password</FieldLabel>
-            <Input
-              id="password"
-              type="password"
-              {...form.register("password")}
-              placeholder="Enter password"
-              disabled={form.formState.isSubmitting}
-            />
-            {form.formState.errors.password && (
-              <p className="text-sm text-red-600">
-                {form.formState.errors.password.message}
-              </p>
-            )}
-          </div>
+            <Field>
+              <FieldLabel htmlFor="email">Email</FieldLabel>
+              <Input
+                id="email"
+                type="email"
+                {...form.register("email")}
+                placeholder="Enter email address"
+                disabled={createAgent.isPending}
+              />
+              {form.formState.errors.email && (
+                <FieldError>
+                  {form.formState.errors.email.message}
+                </FieldError>
+              )}
+            </Field>
 
-          <div>
-            <FieldLabel htmlFor="confirmPassword">Confirm Password</FieldLabel>
-            <Input
-              id="confirmPassword"
-              type="password"
-              {...form.register("confirmPassword")}
-              placeholder="Confirm password"
-              disabled={form.formState.isSubmitting}
-            />
-            {form.formState.errors.confirmPassword && (
-              <p className="text-sm text-red-600">
-                {form.formState.errors.confirmPassword.message}
-              </p>
-            )}
-          </div>
+            <Field>
+              <FieldLabel htmlFor="password">Password</FieldLabel>
+              <Input
+                id="password"
+                type="password"
+                {...form.register("password")}
+                placeholder="Enter password"
+                disabled={createAgent.isPending}
+              />
+              {form.formState.errors.password && (
+                <FieldError>
+                  {form.formState.errors.password.message}
+                </FieldError>
+              )}
+            </Field>
 
-          <div>
-            <FieldLabel htmlFor="location_id">Assigned Location</FieldLabel>
-            <Select
-              value={form.watch("location_id") || ""}
-              onValueChange={(value) => form.setValue("location_id", value)}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select location" />
-              </SelectTrigger>
-              <SelectContent>
-                {locations?.map((location) => (
-                  <SelectItem key={location.id} value={location.id}>
-                    {location.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {form.formState.errors.location_id && (
-              <p className="text-sm text-red-600">
-                {form.formState.errors.location_id.message}
-              </p>
-            )}
-          </div>
+            <Field>
+              <FieldLabel htmlFor="confirmPassword">Confirm Password</FieldLabel>
+              <Input
+                id="confirmPassword"
+                type="password"
+                {...form.register("confirmPassword")}
+                placeholder="Confirm password"
+                disabled={createAgent.isPending}
+              />
+              {form.formState.errors.confirmPassword && (
+                <FieldError>
+                  {form.formState.errors.confirmPassword.message}
+                </FieldError>
+              )}
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="location_id">Assigned Location</FieldLabel>
+              <Select
+                value={form.watch("location_id") || ""}
+                onValueChange={(value) => form.setValue("location_id", value, { shouldValidate: true })}
+                disabled={createAgent.isPending}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select location" />
+                </SelectTrigger>
+                <SelectContent>
+                  {locations?.map((location) => (
+                    <SelectItem key={location.id} value={location.id}>
+                      {location.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {form.formState.errors.location_id && (
+                <FieldError>
+                  {form.formState.errors.location_id.message}
+                </FieldError>
+              )}
+            </Field>
+          </FieldGroup>
 
           <div className="flex justify-end space-x-2 pt-4">
             <Button
               type="button"
               variant="outline"
               onClick={() => setOpen(false)}
-              disabled={form.formState.isSubmitting}
+              disabled={createAgent.isPending}
             >
               Cancel
             </Button>
             <Button
               type="submit"
-              disabled={form.formState.isSubmitting}
+              disabled={createAgent.isPending}
             >
-              {form.formState.isSubmitting ? "Creating..." : "Create Agent"}
+              {createAgent.isPending ? "Creating..." : "Create Agent"}
             </Button>
           </div>
         </form>

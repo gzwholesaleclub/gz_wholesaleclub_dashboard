@@ -150,6 +150,7 @@ export function useCreateAgent() {
       email: string;
       password: string;
       location_id: string;
+      full_name:string;
     }) => {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       

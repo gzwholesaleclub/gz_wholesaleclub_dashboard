@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { Check, ChevronsUpDown } from "lucide-react";
+// import { Check, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,19 +12,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+// import {
+//   Command,
+//   CommandEmpty,
+//   CommandGroup,
+//   CommandInput,
+//   CommandItem,
+//   CommandList,
+// } from "@/components/ui/command";
+// import {
+//   Popover,
+//   PopoverContent,
+//   PopoverTrigger,
+// } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   useCreatePickupLocation,
@@ -32,8 +32,8 @@ import {
   usePickupLocation,
 } from "./usePickupLocations";
 import { FieldLabel } from "@/components/ui/field";
-import { useAllAgents } from "../agent/useAgents";
-import { cn } from "@/lib/utils";
+// import { useAllAgents } from "../agent/useAgents";
+// import { cn } from "@/lib/utils";
 
 const pickupLocationFormSchema = z.object({
   name: z
@@ -44,7 +44,7 @@ const pickupLocationFormSchema = z.object({
     .string()
     .min(1, "Address is required")
     .min(5, "Address must be at least 5 characters"),
-  agent_user_id: z.string().min(1, "Agent is required"),
+  // agent_user_id: z.string().min(1, "Agent is required"),
   is_active: z.boolean().optional(),
 });
 
@@ -57,21 +57,21 @@ interface PickupLocationFormProps {
 
 export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
   const [open, setOpen] = useState(false);
-  const [agentComboboxOpen, setAgentComboboxOpen] = useState(false);
+  // const [agentComboboxOpen, setAgentComboboxOpen] = useState(false);
   const createPickupLocation = useCreatePickupLocation();
   const updatePickupLocation = useUpdatePickupLocation();
   const { data: pickupLocation } = usePickupLocation(id, {
     enabled: !!id && open,
   });
 
-  const { data: agents } = useAllAgents();
+  // const { data: agents } = useAllAgents();
 
   const form = useForm<PickupLocationFormData>({
     resolver: zodResolver(pickupLocationFormSchema),
     defaultValues: {
       name: "",
       address: "",
-      agent_user_id: undefined,
+      // agent_user_id: undefined,
     },
   });
 
@@ -109,7 +109,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
       form.reset({
         name: pickupLocation.name || "",
         address: pickupLocation.address || "",
-        agent_user_id: pickupLocation.agent_user_id || undefined,
+        // agent_user_id: pickupLocation.agent_user_id || undefined,
         is_active: pickupLocation.is_active ?? true,
       });
     }
@@ -153,7 +153,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
             )}
           </div>
 
-          <div>
+          {/* <div>
             <FieldLabel htmlFor="agent_user_id">Agent</FieldLabel>
             <Popover
               open={agentComboboxOpen}
@@ -221,7 +221,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
                 {form.formState.errors.agent_user_id.message}
               </p>
             )}
-          </div>
+          </div> */}
 
           <div className="flex items-center gap-2">
             <Checkbox

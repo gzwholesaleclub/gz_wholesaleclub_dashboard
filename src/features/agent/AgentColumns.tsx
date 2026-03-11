@@ -79,6 +79,10 @@ export const AgentColumns: ColumnDef<Agent>[] = [
     header: "Agent Name",
   },
   {
+    accessorKey: "email",
+    header: "Agent Email",
+  },
+  {
     accessorKey: "assigned_location_id",
     header: "Assigned Location",
     cell: ({ row }) => {
