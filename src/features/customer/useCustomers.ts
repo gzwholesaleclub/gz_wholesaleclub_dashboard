@@ -82,21 +82,23 @@ export function useCustomers() {
 /* ------------------------------------------------- */
 /* 🟦 FETCH SINGLE CUSTOMER                          */
 /* ------------------------------------------------- */
+export type CustomerDetail = Customer & { default_pickup_location: { name: string } | null };
+
 export function useCustomer(id?: string, options?: object) {
   return useQuery({
     queryKey: ["customer", id],
-    queryFn: async (): Promise<Customer | null> => {
+    queryFn: async (): Promise<CustomerDetail | null> => {
       if (!id) return null;
 
       const { data, error } = await supabase
         .from("profiles")
-        .select("*")
+        .select("*, default_pickup_location:pickup_locations!default_pickup_location_id(name)")
         .eq("id", id)
         .eq("role", "customer")
         .single();
 
       if (error) throw error;
-      return data;
+      return data as CustomerDetail | null;
     },
     enabled: !!id,
     ...options,

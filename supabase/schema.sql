@@ -2474,7 +2474,8 @@ CREATE TABLE IF NOT EXISTS "public"."pickup_locations" (
     "is_deleted" boolean DEFAULT false,
     "agent_user_id" "uuid",
     "created_at" timestamp with time zone DEFAULT "now"(),
-    "is_active" boolean DEFAULT true NOT NULL
+    "is_active" boolean DEFAULT true NOT NULL,
+    "registration_fee" numeric(10,2) DEFAULT 50
 );
 
 
@@ -4033,3 +4034,6 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON TAB
 
 
 
+
+ALTER TABLE pickup_locations
+ADD COLUMN registration_fee numeric(10,2) DEFAULT 50;

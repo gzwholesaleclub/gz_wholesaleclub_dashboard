@@ -321,6 +321,14 @@ const CustomerDetailPage = () => {
                       </div>
                       <div>
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Default Pickup Location
+                        </dt>
+                        <dd className="mt-1 text-sm font-bold text-gray-900">
+                          {customer.default_pickup_location?.name || "N/A"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Membership Start Date
                         </dt>
                         <dd className="mt-1 text-sm text-gray-900">
