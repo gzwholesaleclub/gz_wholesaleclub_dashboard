@@ -927,6 +927,29 @@ END;$$;
 ALTER FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) RETURNS TABLE("agent_id" "uuid", "agent_name" "text", "total_orders" bigint, "total_sales" numeric)
+    LANGUAGE "plpgsql"
+    AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    pr.id,
+    pr.full_name,
+    COUNT(o.id),
+    SUM(o.total_amount)
+  FROM orders o
+  JOIN profiles pr ON pr.assigned_location_id = o.pickup_location_id
+  WHERE o.status = 'completed'
+    AND o.created_at BETWEEN p_start_date AND p_end_date
+  GROUP BY pr.id, pr.full_name
+  ORDER BY total_sales DESC;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_checkout_details"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1257,6 +1280,30 @@ END;$$;
 ALTER FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) RETURNS TABLE("product_id" "uuid", "product_name" "text", "total_quantity" bigint, "total_revenue" numeric)
+    LANGUAGE "plpgsql"
+    AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    p.id,
+    p.name_en,
+    SUM(oi.quantity) AS total_quantity,
+    SUM(oi.price_at_purchase * oi.quantity) AS total_revenue
+  FROM order_items oi
+  JOIN orders o ON o.id = oi.order_id
+  JOIN products p ON p.id = oi.product_id
+  WHERE o.status = 'completed'
+    AND o.created_at BETWEEN p_start_date AND p_end_date
+  GROUP BY p.id, p.name_en
+  ORDER BY total_revenue DESC;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1288,6 +1335,7 @@ BEGIN
         'base_price', p.price,
         'offer_price', get_product_offer_price(p.id),
         'points_earned', p.points_earned,
+        'quantity_label', p.quantity_label,
         'stock_quantity', p.stock_quantity
       )
     ),
@@ -1478,6 +1526,27 @@ END;$$;
 ALTER FUNCTION "public"."get_profile"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text" DEFAULT 'day'::"text") RETURNS TABLE("period" timestamp with time zone, "total_orders" bigint, "total_sales" numeric)
+    LANGUAGE "plpgsql"
+    AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    date_trunc(p_interval, o.created_at) AS period,
+    COUNT(o.id) AS total_orders,
+    SUM(o.total_amount) AS total_sales
+  FROM orders o
+  WHERE o.status = 'completed'
+    AND o.created_at BETWEEN p_start_date AND p_end_date
+  GROUP BY period
+  ORDER BY period;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_user_points_summary"() RETURNS json
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1567,6 +1636,47 @@ $$;
 
 
 ALTER FUNCTION "public"."handle_new_user"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."handle_referral_completion_on_order"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+BEGIN
+    -- 1. Manual check: Is the status changing to 'completed'?
+    IF NEW.status = 'completed' AND (OLD.status IS DISTINCT FROM 'completed') THEN
+        
+        -- 2. Performance check: Does this user have a PENDING referral?
+        -- If they don't, we exit immediately.
+        IF EXISTS (
+            SELECT 1 FROM public.referrals 
+            WHERE referee_id = NEW.user_id 
+            AND status = 'pending'
+        ) THEN
+            
+            -- 3. Final check: Is this their FIRST completed order?
+            IF (SELECT count(*) FROM public.orders 
+                WHERE user_id = NEW.user_id 
+                AND status = 'completed') = 1 THEN
+                
+                -- 4. Update the referral status
+                UPDATE public.referrals
+                SET 
+                    status = 'completed',
+                    updated_at = now()
+                WHERE referee_id = NEW.user_id
+                AND status = 'pending';
+                
+            END IF;
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."handle_referral_completion_on_order"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."is_admin"() RETURNS boolean
@@ -2062,6 +2172,106 @@ $$;
 ALTER FUNCTION "public"."referral_bonus_trigger"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_referral_code" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+    v_user_id uuid := auth.uid();
+    v_referrer_id uuid;
+    v_result jsonb;
+BEGIN
+    -- 1. Security Check: Must be authenticated
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required';
+    END IF;
+
+    -- 2. Check if profile already exists (Prevent duplicates)
+    IF EXISTS (SELECT 1 FROM profiles WHERE id = v_user_id AND full_name IS NOT NULL) THEN
+        RAISE EXCEPTION 'Profile already exists for this user';
+    END IF;
+
+    -- 3. Update the existing profile row (handle_new_user likely created a blank one)
+    -- If handle_new_user didn't run, we use UPSERT logic
+    INSERT INTO public.profiles (
+        id, 
+        full_name, 
+        gender, 
+        date_of_birth, 
+        email, 
+        nationality, 
+        state, 
+        city, 
+        address, 
+        landmark, 
+        pincode,
+        updated_at
+    )
+    VALUES (
+        v_user_id, 
+        p_full_name, 
+        p_gender, 
+        p_dob, 
+        p_email, 
+        p_nationality, 
+        p_state, 
+        p_city, 
+        p_address, 
+        p_landmark, 
+        p_pincode,
+        now()
+    )
+    ON CONFLICT (id) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
+        gender = EXCLUDED.gender,
+        date_of_birth = EXCLUDED.date_of_birth,
+        email = EXCLUDED.email,
+        nationality = EXCLUDED.nationality,
+        state = EXCLUDED.state,
+        city = EXCLUDED.city,
+        address = EXCLUDED.address,
+        landmark = EXCLUDED.landmark,
+        pincode = EXCLUDED.pincode,
+        updated_at = now();
+
+    -- 4. Handle Referral Logic
+    IF p_referral_code IS NOT NULL AND p_referral_code <> '' THEN
+        -- Find who owns this code
+        SELECT id INTO v_referrer_id 
+        FROM profiles 
+        WHERE referral_code = p_referral_code
+        AND id <> v_user_id; -- Prevent self-referral
+
+        -- If code is valid, create the referral record
+        IF v_referrer_id IS NOT NULL THEN
+            INSERT INTO public.referrals (
+                referrer_id, 
+                referee_id, 
+                status, 
+                bonus_points_awarded
+            )
+            VALUES (
+                v_referrer_id, 
+                v_user_id, 
+                'pending', 
+                500 -- Set your desired referral bonus value here
+            )
+            ON CONFLICT (referrer_id, referee_id) DO NOTHING;
+        END IF;
+    END IF;
+
+    SELECT jsonb_build_object(
+        'status', 'success',
+        'message', 'user registered successfully',
+        'referral_linked', (v_referrer_id IS NOT NULL)
+    ) INTO v_result;
+
+    RETURN v_result;
+END;$$;
+
+
+ALTER FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_referral_code" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -2155,6 +2365,73 @@ $$;
 ALTER FUNCTION "public"."set_order_number"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."start_membership_payment"() RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+v_user_id uuid;
+v_location_id uuid;
+v_fee numeric;
+v_payment_id uuid;
+BEGIN
+
+v_user_id := auth.uid();
+
+IF v_user_id IS NULL THEN
+RAISE EXCEPTION 'Authentication required';
+END IF;
+
+IF EXISTS (
+SELECT 1
+FROM membership_payments
+WHERE user_id = v_user_id
+AND status = 'initiated'
+) THEN
+RAISE EXCEPTION 'Pending membership payment already exists';
+END IF;
+
+SELECT default_pickup_location_id
+INTO v_location_id
+FROM profiles
+WHERE id = v_user_id;
+
+IF v_location_id IS NULL THEN
+RAISE EXCEPTION 'Pickup location not set for user';
+END IF;
+
+SELECT registration_fee
+INTO v_fee
+FROM pickup_locations
+WHERE id = v_location_id;
+
+IF v_fee IS NULL THEN
+RAISE EXCEPTION 'Invalid pickup location';
+END IF;
+
+INSERT INTO membership_payments (
+user_id,
+pickup_location_id,
+amount,
+status
+)
+VALUES (
+v_user_id,
+v_location_id,
+v_fee,
+'initiated'
+)
+RETURNING id INTO v_payment_id;
+
+RETURN v_payment_id;
+
+END;
+$$;
+
+
+ALTER FUNCTION "public"."start_membership_payment"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text" DEFAULT NULL::"text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -2230,6 +2507,63 @@ END;$$;
 
 
 ALTER FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid" DEFAULT NULL::"uuid", "p_name_en" "text" DEFAULT NULL::"text", "p_name_fr" "text" DEFAULT NULL::"text", "p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_price" numeric DEFAULT NULL::numeric, "p_quantity_label" "text" DEFAULT NULL::"text", "p_points_earned" integer DEFAULT NULL::integer, "p_image_url" "text" DEFAULT NULL::"text", "p_tax_id" "uuid" DEFAULT NULL::"uuid", "p_is_active" boolean DEFAULT true, "p_inventory" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql"
+    AS $$
+DECLARE
+  v_product_id UUID;
+BEGIN
+  -- 1. Upsert the Product
+  INSERT INTO products (
+    id, name_en, name_fr, brand_id, category_id, 
+    price, quantity_label, points_earned, image_url, tax_id, is_active
+  )
+  VALUES (
+    COALESCE(p_id, gen_random_uuid()),
+    p_name_en, p_name_fr, p_brand_id, p_category_id,
+    p_price, p_quantity_label, p_points_earned, p_image_url, p_tax_id, p_is_active
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    name_en = EXCLUDED.name_en,
+    name_fr = EXCLUDED.name_fr,
+    brand_id = EXCLUDED.brand_id,
+    category_id = EXCLUDED.category_id,
+    price = EXCLUDED.price,
+    quantity_label = EXCLUDED.quantity_label,
+    points_earned = EXCLUDED.points_earned,
+    image_url = EXCLUDED.image_url,
+    tax_id = EXCLUDED.tax_id,
+    is_active = EXCLUDED.is_active,
+    updated_at = now()
+  RETURNING id INTO v_product_id;
+
+  -- 2. Sync Inventory (Atomic Upsert + Delete)
+  -- We use a CTE to track which locations were updated/inserted
+  WITH updated_inventory AS (
+    INSERT INTO product_inventory (product_id, pickup_location_id, stock_quantity)
+    SELECT 
+      v_product_id,
+      (item->>'pickup_location_id')::uuid,
+      (item->>'stock_quantity')::integer
+    FROM jsonb_array_elements(p_inventory) AS item
+    ON CONFLICT (product_id, pickup_location_id) DO UPDATE SET
+      stock_quantity = EXCLUDED.stock_quantity,
+      updated_at = now()
+    RETURNING pickup_location_id
+  )
+  -- Delete any locations for this product NOT present in the updated_inventory list
+  DELETE FROM product_inventory
+  WHERE product_id = v_product_id
+    AND pickup_location_id NOT IN (SELECT pickup_location_id FROM updated_inventory);
+
+  RETURN v_product_id;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_price" numeric, "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") OWNER TO "postgres";
 
 SET default_tablespace = '';
 
@@ -2362,7 +2696,8 @@ CREATE TABLE IF NOT EXISTS "public"."membership_payments" (
     "status" "public"."payment_status" DEFAULT 'initiated'::"public"."payment_status",
     "auto_renew" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"()
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "pickup_location_id" "uuid"
 );
 
 
@@ -2525,7 +2860,8 @@ CREATE TABLE IF NOT EXISTS "public"."products" (
     "category_id" "uuid",
     "brand_id" "uuid",
     "is_active" boolean DEFAULT true NOT NULL,
-    "quantity_label" "text"
+    "quantity_label" "text",
+    "tax_id" "uuid"
 );
 
 
@@ -2600,6 +2936,19 @@ CREATE TABLE IF NOT EXISTS "public"."prepay_plans" (
 ALTER TABLE "public"."prepay_plans" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."product_inventory" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "pickup_location_id" "uuid" NOT NULL,
+    "stock_quantity" integer DEFAULT 0 NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "updated_at" timestamp with time zone DEFAULT "now"()
+);
+
+
+ALTER TABLE "public"."product_inventory" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."product_offers" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "product_id" "uuid" NOT NULL,
@@ -2643,7 +2992,8 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "state" "text",
     "city" "text",
     "address" "text",
-    "referral_code" "text" DEFAULT ('GZ'::"text" || "upper"("substring"(("gen_random_uuid"())::"text", 1, 8)))
+    "referral_code" "text" DEFAULT ('GZ'::"text" || "upper"("substring"(("gen_random_uuid"())::"text", 1, 8))),
+    "default_pickup_location_id" "uuid"
 );
 
 
@@ -2662,6 +3012,18 @@ CREATE TABLE IF NOT EXISTS "public"."referrals" (
 
 
 ALTER TABLE "public"."referrals" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."taxes" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "name" "text" NOT NULL,
+    "percentage" numeric(5,2) NOT NULL,
+    "is_active" boolean DEFAULT true,
+    "created_at" timestamp with time zone DEFAULT "now"()
+);
+
+
+ALTER TABLE "public"."taxes" OWNER TO "postgres";
 
 
 ALTER TABLE ONLY "public"."charges_config" ALTER COLUMN "id" SET DEFAULT "nextval"('"public"."charges_config_id_seq"'::"regclass");
@@ -2783,6 +3145,16 @@ ALTER TABLE ONLY "public"."prepay_plans"
 
 
 
+ALTER TABLE ONLY "public"."product_inventory"
+    ADD CONSTRAINT "product_inventory_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."product_inventory"
+    ADD CONSTRAINT "product_inventory_product_id_pickup_location_id_key" UNIQUE ("product_id", "pickup_location_id");
+
+
+
 ALTER TABLE ONLY "public"."product_offers"
     ADD CONSTRAINT "product_offers_pkey" PRIMARY KEY ("id");
 
@@ -2815,6 +3187,11 @@ ALTER TABLE ONLY "public"."referrals"
 
 ALTER TABLE ONLY "public"."referrals"
     ADD CONSTRAINT "referrals_referrer_id_referee_id_key" UNIQUE ("referrer_id", "referee_id");
+
+
+
+ALTER TABLE ONLY "public"."taxes"
+    ADD CONSTRAINT "taxes_pkey" PRIMARY KEY ("id");
 
 
 
@@ -2877,6 +3254,10 @@ CREATE OR REPLACE TRIGGER "before_insert_orders" BEFORE INSERT ON "public"."orde
 
 
 
+CREATE OR REPLACE TRIGGER "trg_complete_referral_on_first_order" AFTER UPDATE OF "status" ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."handle_referral_completion_on_order"();
+
+
+
 CREATE OR REPLACE TRIGGER "trg_deduct_stock_on_confirm" AFTER UPDATE OF "status" ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."deduct_stock_on_confirm"();
 
 
@@ -2924,6 +3305,11 @@ ALTER TABLE ONLY "public"."favorites"
 
 ALTER TABLE ONLY "public"."favorites"
     ADD CONSTRAINT "favorites_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."membership_payments"
+    ADD CONSTRAINT "membership_payments_pickup_location_id_fkey" FOREIGN KEY ("pickup_location_id") REFERENCES "public"."pickup_locations"("id");
 
 
 
@@ -3012,6 +3398,16 @@ ALTER TABLE ONLY "public"."prepay_plans"
 
 
 
+ALTER TABLE ONLY "public"."product_inventory"
+    ADD CONSTRAINT "product_inventory_location_fk" FOREIGN KEY ("pickup_location_id") REFERENCES "public"."pickup_locations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."product_inventory"
+    ADD CONSTRAINT "product_inventory_product_fk" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."product_offers"
     ADD CONSTRAINT "product_offers_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id") ON DELETE CASCADE;
 
@@ -3027,8 +3423,18 @@ ALTER TABLE ONLY "public"."products"
 
 
 
+ALTER TABLE ONLY "public"."products"
+    ADD CONSTRAINT "products_tax_fk" FOREIGN KEY ("tax_id") REFERENCES "public"."taxes"("id");
+
+
+
 ALTER TABLE ONLY "public"."profiles"
     ADD CONSTRAINT "profiles_assigned_location_id_fkey" FOREIGN KEY ("assigned_location_id") REFERENCES "public"."pickup_locations"("id");
+
+
+
+ALTER TABLE ONLY "public"."profiles"
+    ADD CONSTRAINT "profiles_default_pickup_location_id_fkey" FOREIGN KEY ("default_pickup_location_id") REFERENCES "public"."pickup_locations"("id");
 
 
 
@@ -3658,6 +4064,12 @@ GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_sta
 
 
 
+GRANT ALL ON FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "anon";
+GRANT ALL ON FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "anon";
 GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "service_role";
@@ -3673,6 +4085,12 @@ GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "anon";
+GRANT ALL ON FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "service_role";
 
 
 
@@ -3694,6 +4112,12 @@ GRANT ALL ON FUNCTION "public"."get_profile"() TO "service_role";
 
 
 
+GRANT ALL ON FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "anon";
 GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "service_role";
@@ -3710,6 +4134,12 @@ GRANT ALL ON FUNCTION "public"."get_user_role"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "anon";
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."handle_referral_completion_on_order"() TO "anon";
+GRANT ALL ON FUNCTION "public"."handle_referral_completion_on_order"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."handle_referral_completion_on_order"() TO "service_role";
 
 
 
@@ -3778,6 +4208,12 @@ GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "service_role";
 
 
 
+GRANT ALL ON FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_referral_code" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_referral_code" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_referral_code" "text") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "anon";
 GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "service_role";
@@ -3790,9 +4226,21 @@ GRANT ALL ON FUNCTION "public"."set_order_number"() TO "service_role";
 
 
 
+GRANT ALL ON FUNCTION "public"."start_membership_payment"() TO "anon";
+GRANT ALL ON FUNCTION "public"."start_membership_payment"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."start_membership_payment"() TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "anon";
 GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_price" numeric, "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "anon";
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_price" numeric, "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_price" numeric, "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "service_role";
 
 
 
@@ -3955,6 +4403,12 @@ GRANT ALL ON TABLE "public"."prepay_plans" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."product_inventory" TO "anon";
+GRANT ALL ON TABLE "public"."product_inventory" TO "authenticated";
+GRANT ALL ON TABLE "public"."product_inventory" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "public"."product_offers" TO "anon";
 GRANT ALL ON TABLE "public"."product_offers" TO "authenticated";
 GRANT ALL ON TABLE "public"."product_offers" TO "service_role";
@@ -3970,6 +4424,12 @@ GRANT ALL ON TABLE "public"."profiles" TO "service_role";
 GRANT ALL ON TABLE "public"."referrals" TO "anon";
 GRANT ALL ON TABLE "public"."referrals" TO "authenticated";
 GRANT ALL ON TABLE "public"."referrals" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."taxes" TO "anon";
+GRANT ALL ON TABLE "public"."taxes" TO "authenticated";
+GRANT ALL ON TABLE "public"."taxes" TO "service_role";
 
 
 
@@ -4034,6 +4494,3 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON TAB
 
 
 
-
-ALTER TABLE pickup_locations
-ADD COLUMN registration_fee numeric(10,2) DEFAULT 50;

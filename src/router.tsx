@@ -21,7 +21,9 @@ const TransactionsPage = lazy(() => import("./pages/TransactionsPage"));
 const ReferralPage = lazy(() => import("./pages/ReferralPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const MembershipPaymentsPage = lazy(() => import("./pages/MembershipPaymentsPage"));
-const ChargesConfigPage = lazy(() => import("./pages/ChargesConfigPage"));
+// const ChargesConfigPage = lazy(() => import("./pages/ChargesConfigPage"));
+const TaxesPage = lazy(() => import("./pages/TaxesPage"));
+const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 // const PrepayPlansPage = lazy(() => import("./pages/PrepayPlansPage"));
 // const PrepayPlanDetailPage = lazy(() => import("./pages/PrepayPlanDetailPage"));
 
@@ -105,9 +107,17 @@ export const router = createBrowserRouter([
             path: "membership-payments",
             element: <MembershipPaymentsPage />,
           },
+          // {
+          //   path: "charges-config",
+          //   element: <ChargesConfigPage />,
+          // },
           {
-            path: "charges-config",
-            element: <ChargesConfigPage />,
+            path: "taxes",
+            element: <TaxesPage />,
+          },
+          {
+            path: "reports",
+            element: <ReportsPage />,
           },
           // {
           //   path: "prepay-plans",

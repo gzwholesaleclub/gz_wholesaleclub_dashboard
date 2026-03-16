@@ -909,6 +909,69 @@ export type Database = {
           },
         ]
       }
+      product_inventory: {
+        Row: {
+          created_at: string | null
+          id: string
+          pickup_location_id: string
+          product_id: string
+          stock_quantity: number
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          pickup_location_id: string
+          product_id: string
+          stock_quantity?: number
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          pickup_location_id?: string
+          product_id?: string
+          stock_quantity?: number
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_inventory_location_fk"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "product_inventory_location_fk"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "pickup_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "product_inventory_location_fk"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "points_by_pickup_location"
+            referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "product_inventory_location_fk"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "points_sold_by_brand_location"
+            referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "product_inventory_product_fk"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_offers: {
         Row: {
           created_at: string | null
@@ -971,6 +1034,7 @@ export type Database = {
           price: number
           quantity_label: string | null
           stock_quantity: number | null
+          tax_id: string | null
           updated_at: string | null
         }
         Insert: {
@@ -987,6 +1051,7 @@ export type Database = {
           price: number
           quantity_label?: string | null
           stock_quantity?: number | null
+          tax_id?: string | null
           updated_at?: string | null
         }
         Update: {
@@ -1003,6 +1068,7 @@ export type Database = {
           price?: number
           quantity_label?: string | null
           stock_quantity?: number | null
+          tax_id?: string | null
           updated_at?: string | null
         }
         Relationships: [
@@ -1025,6 +1091,13 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "products_tax_fk"
+            columns: ["tax_id"]
+            isOneToOne: false
+            referencedRelation: "taxes"
             referencedColumns: ["id"]
           },
         ]
@@ -1248,6 +1321,30 @@ export type Database = {
           },
         ]
       }
+      taxes: {
+        Row: {
+          created_at: string | null
+          id: string
+          is_active: boolean | null
+          name: string
+          percentage: number
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          name: string
+          percentage: number
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          is_active?: boolean | null
+          name?: string
+          percentage?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       order_details_view: {
@@ -1333,6 +1430,15 @@ export type Database = {
         Args: { p_status?: Database["public"]["Enums"]["order_status"] }
         Returns: Json
       }
+      get_agent_sales_report: {
+        Args: { p_end_date: string; p_start_date: string }
+        Returns: {
+          agent_id: string
+          agent_name: string
+          total_orders: number
+          total_sales: number
+        }[]
+      }
       get_checkout_details: { Args: never; Returns: Json }
       get_home_data: {
         Args: { p_category_id?: string; p_search?: string }
@@ -1342,12 +1448,29 @@ export type Database = {
         Args: { p_product_id: string }
         Returns: number
       }
+      get_product_sales_report: {
+        Args: { p_end_date: string; p_start_date: string }
+        Returns: {
+          product_id: string
+          product_name: string
+          total_quantity: number
+          total_revenue: number
+        }[]
+      }
       get_products_by_banner: { Args: { p_banner_id: string }; Returns: Json }
       get_products_categories: {
         Args: { p_category_id?: string; p_search?: string }
         Returns: Json
       }
       get_profile: { Args: never; Returns: Json }
+      get_sales_report: {
+        Args: { p_end_date: string; p_interval?: string; p_start_date: string }
+        Returns: {
+          period: string
+          total_orders: number
+          total_sales: number
+        }[]
+      }
       get_user_points_summary: { Args: never; Returns: Json }
       get_user_role: { Args: never; Returns: string }
       is_admin: { Args: never; Returns: boolean }
@@ -1399,6 +1522,23 @@ export type Database = {
           p_suggested_product_id: string
         }
         Returns: undefined
+      }
+      upsert_product_with_inventory: {
+        Args: {
+          p_brand_id?: string
+          p_category_id?: string
+          p_id?: string
+          p_image_url?: string
+          p_inventory?: Json
+          p_is_active?: boolean
+          p_name_en?: string
+          p_name_fr?: string
+          p_points_earned?: number
+          p_price?: number
+          p_quantity_label?: string
+          p_tax_id?: string
+        }
+        Returns: string
       }
     }
     Enums: {
