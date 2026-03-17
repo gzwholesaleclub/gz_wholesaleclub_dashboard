@@ -70,12 +70,31 @@ export function useBanner(id?: string | number, options?: object) {
 
       const { data, error } = await supabase
         .from("banners")
-        .select("*, banner_products(product_id, products(id, name_en))")
+        .select(`
+          *,
+          banner_products(
+            product_id,
+            products(
+              id,
+              name_en,
+              is_active,
+              is_deleted
+            )
+          )
+        `)
         .eq("id", id)
         .single();
 
       if (error) throw error;
-      return data;
+
+      // Filter products in JavaScript to ensure banner is returned even if no valid products exist
+      if (data?.banner_products) {
+        data.banner_products = (data.banner_products as any[]).filter(
+          (bp) => bp.products && !bp.products.is_deleted && bp.products.is_active
+        );
+      }
+
+      return data as BannerWithProducts;
     },
     enabled: !!id,
     ...options,

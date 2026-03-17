@@ -91,6 +91,8 @@ export function BannerForm({ id, children }: BannerFormProps) {
     form.reset();
   };
 
+  console.log(form.watch("product_ids"))
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
