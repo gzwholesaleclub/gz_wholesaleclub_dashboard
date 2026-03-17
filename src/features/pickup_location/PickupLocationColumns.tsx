@@ -68,6 +68,18 @@ export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
     accessorKey: "address",
     header: "Address",
   },
+  {
+    accessorKey: "registration_fee",
+    header: "Registration Fee",
+    cell: ({ row }) => {
+      const fee = row.original.registration_fee;
+      return (
+        <span className="font-medium">
+          ${(fee ?? 50).toFixed(2)}
+        </span>
+      );
+    },
+  },
   // {
   //   accessorKey: "agent_user_id",
   //   header: "Assigned Agent",

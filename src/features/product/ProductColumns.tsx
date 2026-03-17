@@ -105,10 +105,6 @@ export const ProductColumns: ColumnDef<Product>[] = [
     cell: ({ row }) => row.original.quantity_label || "-",
   },
   {
-    accessorKey: "stock_quantity",
-    header: "Stock",
-  },
-  {
     accessorKey: "brands.name_en",
     header: "Brand",
     cell: ({ row }) => row.original.brands?.name_en || "-",

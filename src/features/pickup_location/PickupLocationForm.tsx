@@ -46,6 +46,7 @@ const pickupLocationFormSchema = z.object({
     .min(5, "Address must be at least 5 characters"),
   // agent_user_id: z.string().min(1, "Agent is required"),
   is_active: z.boolean().optional(),
+  registration_fee: z.number().min(0, "Registration fee must be at least 0"),
 });
 
 type PickupLocationFormData = z.infer<typeof pickupLocationFormSchema>;
@@ -72,6 +73,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
       name: "",
       address: "",
       // agent_user_id: undefined,
+      registration_fee: 50,
     },
   });
 
@@ -111,6 +113,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
         address: pickupLocation.address || "",
         // agent_user_id: pickupLocation.agent_user_id || undefined,
         is_active: pickupLocation.is_active ?? true,
+        registration_fee: pickupLocation.registration_fee ?? 50,
       });
     }
   }, [pickupLocation, form]);
@@ -149,6 +152,22 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
             {form.formState.errors.address && (
               <p className="text-xs text-red-600 mt-1">
                 {form.formState.errors.address.message}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <FieldLabel htmlFor="registration_fee">Registration Fee</FieldLabel>
+            <Input
+              type="number"
+              step="0.01"
+              {...form.register("registration_fee", { valueAsNumber: true })}
+              placeholder="Enter registration fee"
+              disabled={form.formState.isSubmitting}
+            />
+            {form.formState.errors.registration_fee && (
+              <p className="text-xs text-red-600 mt-1">
+                {form.formState.errors.registration_fee.message}
               </p>
             )}
           </div>

@@ -25,6 +25,9 @@ type ProductWithRelations = Product & {
 };
 type ProductInsert = TablesInsert<"products">;
 type ProductUpdate = TablesUpdate<"products">;
+export type ProductWithInventory = Product & {
+  product_inventory: (Tables<"product_inventory"> & { pickup_locations: { name: string } })[];
+};
 
 /* ------------------------------------------------- */
 /* 🟨 FETCH PRODUCT LIST (PAGINATION + SEARCH)      */
@@ -107,6 +110,29 @@ export function useProduct(id?: string,options?: object) {
 }
 
 /* ------------------------------------------------- */
+/* 🟦 FETCH PRODUCT WITH INVENTORY (FOR FORM)      */
+/* ------------------------------------------------- */
+export function useProductWithInventory(id?: string,options?: object) {
+  return useQuery({
+    queryKey: ["product-with-inventory", id],
+    queryFn: async (): Promise<ProductWithInventory | null> => {
+      if (!id) return null;
+
+      const { data, error } = await supabase
+        .from("products")
+        .select("*, product_inventory(*, pickup_locations(name))")
+        .eq("id", id)
+        .single();
+
+      if (error) throw error;
+      return data as any;
+    },
+    enabled: !!id,
+    ...options
+  });
+}
+
+/* ------------------------------------------------- */
 /* ➕ CREATE PRODUCT                                */
 /* ------------------------------------------------- */
 export function useCreateProduct() {
@@ -156,6 +182,42 @@ export function useUpdateProduct() {
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["product", id] });
+    },
+  });
+}
+
+/* ------------------------------------------------- */
+/* 🔃 UPSERT PRODUCT WITH INVENTORY (RPC)           */
+/* ------------------------------------------------- */
+export function useUpsertProductWithInventory() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: {
+      p_id?: string;
+      p_name_en: string;
+      p_name_fr: string;
+      p_brand_id: string;
+      p_category_id: string;
+      p_price: number;
+      p_quantity_label?: string;
+      p_points_earned?: number;
+      p_image_url: string;
+      p_tax_id?: string | null;
+      p_is_active: boolean;
+      p_inventory: { pickup_location_id: string; stock_quantity: number }[];
+    }) => {
+      const { data, error } = await supabase.rpc("upsert_product_with_inventory", payload);
+
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (id) => {
+      queryClient.invalidateQueries({ queryKey: ["products"] });
+      if (id) {
+        queryClient.invalidateQueries({ queryKey: ["product", id] });
+        queryClient.invalidateQueries({ queryKey: ["product-with-inventory", id] });
+      }
     },
   });
 }

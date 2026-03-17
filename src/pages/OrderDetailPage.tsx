@@ -278,6 +278,11 @@ const OrderDetailPage = () => {
                                 <p className="text-sm text-gray-500">
                                   Quantity: {item.quantity}
                                 </p>
+                                {item.tax_amount > 0 && (
+                                  <p className="text-sm text-gray-500">
+                                    Tax: {formatUSD(item.tax_amount)}
+                                  </p>
+                                )}
                                 {item.removed_by_agent && item.removal_reason && (
                                   <div className="mt-2 p-2 bg-red-100 border border-red-200 rounded">
                                     <p className="text-xs font-medium text-red-800">Removal Reason:</p>
@@ -327,12 +332,6 @@ const OrderDetailPage = () => {
                             </dd>
                           </div>
 
-                          <div className="flex justify-between items-center py-2 border-b border-gray-200">
-                            <dt className="text-sm text-gray-600">Service Charge</dt>
-                            <dd className="text-sm font-medium text-gray-900">
-                              {order.service_charge_amount ? formatUSD(order.service_charge_amount) : '$0.00'}
-                            </dd>
-                          </div>
 
                           <div className="flex justify-between items-center py-3">
                             <dt className="text-base font-semibold text-gray-900">Total Amount</dt>
