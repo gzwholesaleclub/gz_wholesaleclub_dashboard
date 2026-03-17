@@ -12,15 +12,17 @@ export function ProductSalesReportTable({ data, isLoading }: { data: ProductRepo
         <TableHeader className="bg-gray-50/50">
           <TableRow>
             <TableHead className="font-bold text-gray-900 px-4">Product</TableHead>
+            <TableHead className="font-bold text-gray-900 px-4">Category</TableHead>
             <TableHead className="font-bold text-gray-900 text-right px-4">Qty Sold</TableHead>
             <TableHead className="font-bold text-gray-900 text-right px-4">Revenue</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {data.map((row) => (
-            <TableRow key={row.product_id} className="hover:bg-gray-50/50 transition-colors">
+          {data.map((row, i) => (
+            <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
               <TableCell className="font-medium text-gray-700 px-4">{row.product_name}</TableCell>
-              <TableCell className="text-right text-gray-600 px-4">{row.total_quantity}</TableCell>
+              <TableCell className="text-gray-600 px-4">{row.category_name}</TableCell>
+              <TableCell className="text-right text-gray-600 px-4">{row.quantity_sold}</TableCell>
               <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(Number(row.total_revenue))}</TableCell>
             </TableRow>
           ))}

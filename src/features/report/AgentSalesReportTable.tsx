@@ -12,16 +12,18 @@ export function AgentSalesReportTable({ data, isLoading }: { data: AgentReport[]
         <TableHeader className="bg-gray-50/50">
           <TableRow>
             <TableHead className="font-bold text-gray-900 px-4">Agent</TableHead>
-            <TableHead className="font-bold text-gray-900 text-right px-4">Orders</TableHead>
-            <TableHead className="font-bold text-gray-900 text-right px-4">Total Sales</TableHead>
+            <TableHead className="font-bold text-gray-900 px-4">Location</TableHead>
+            <TableHead className="font-bold text-gray-900 text-right px-4">Orders Completed</TableHead>
+            <TableHead className="font-bold text-gray-900 text-right px-4">Revenue Handled</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {data.map((row) => (
-            <TableRow key={row.agent_id} className="hover:bg-gray-50/50 transition-colors">
+          {data.map((row, i) => (
+            <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
               <TableCell className="font-medium text-gray-700 px-4">{row.agent_name || "Unknown Agent"}</TableCell>
-              <TableCell className="text-right text-gray-600 px-4">{row.total_orders}</TableCell>
-              <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(Number(row.total_sales))}</TableCell>
+              <TableCell className="text-gray-600 px-4">{row.location_name}</TableCell>
+              <TableCell className="text-right text-gray-600 px-4">{row.orders_completed}</TableCell>
+              <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(Number(row.revenue_handled))}</TableCell>
             </TableRow>
           ))}
         </TableBody>

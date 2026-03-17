@@ -150,6 +150,13 @@ export type Database = {
             foreignKeyName: "cart_items_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "cart_items_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["customer_id"]
           },
@@ -192,30 +199,6 @@ export type Database = {
         }
         Relationships: []
       }
-      charges_config: {
-        Row: {
-          created_at: string | null
-          id: number
-          is_active: boolean | null
-          service_charge_percentage: number | null
-          tax_percentage: number | null
-        }
-        Insert: {
-          created_at?: string | null
-          id?: number
-          is_active?: boolean | null
-          service_charge_percentage?: number | null
-          tax_percentage?: number | null
-        }
-        Update: {
-          created_at?: string | null
-          id?: number
-          is_active?: boolean | null
-          service_charge_percentage?: number | null
-          tax_percentage?: number | null
-        }
-        Relationships: []
-      }
       favorites: {
         Row: {
           created_at: string | null
@@ -242,6 +225,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "products"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "favorites_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "favorites_user_id_fkey"
@@ -304,6 +294,13 @@ export type Database = {
             foreignKeyName: "membership_payments_pickup_location_id_fkey"
             columns: ["pickup_location_id"]
             isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "membership_payments_pickup_location_id_fkey"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["pickup_location_id"]
           },
@@ -327,6 +324,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "points_sold_by_brand_location"
             referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "membership_payments_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "membership_payments_user_id_fkey"
@@ -383,6 +387,13 @@ export type Database = {
             foreignKeyName: "notifications_order_id_fkey"
             columns: ["order_id"]
             isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["order_id"]
+          },
+          {
+            foreignKeyName: "notifications_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["order_id"]
           },
@@ -399,6 +410,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "prepay_plans"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "notifications_user_id_fkey"
@@ -464,6 +482,13 @@ export type Database = {
             foreignKeyName: "order_alternative_requests_order_id_fkey"
             columns: ["order_id"]
             isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["order_id"]
+          },
+          {
+            foreignKeyName: "order_alternative_requests_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["order_id"]
           },
@@ -480,6 +505,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "order_items"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_alternative_requests_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "order_alternative_requests_requested_by_fkey"
@@ -515,6 +547,7 @@ export type Database = {
           quantity: number
           removal_reason: string | null
           removed_by_agent: boolean | null
+          tax_amount: number | null
           updated_at: string | null
         }
         Insert: {
@@ -527,6 +560,7 @@ export type Database = {
           quantity: number
           removal_reason?: string | null
           removed_by_agent?: boolean | null
+          tax_amount?: number | null
           updated_at?: string | null
         }
         Update: {
@@ -539,9 +573,17 @@ export type Database = {
           quantity?: number
           removal_reason?: string | null
           removed_by_agent?: boolean | null
+          tax_amount?: number | null
           updated_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "order_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["order_id"]
+          },
           {
             foreignKeyName: "order_items_order_id_fkey"
             columns: ["order_id"]
@@ -581,6 +623,7 @@ export type Database = {
           tax_amount: number | null
           total_amount: number | null
           total_points_redeemed: number | null
+          updated_at: string | null
           user_id: string | null
         }
         Insert: {
@@ -598,6 +641,7 @@ export type Database = {
           tax_amount?: number | null
           total_amount?: number | null
           total_points_redeemed?: number | null
+          updated_at?: string | null
           user_id?: string | null
         }
         Update: {
@@ -615,9 +659,17 @@ export type Database = {
           tax_amount?: number | null
           total_amount?: number | null
           total_points_redeemed?: number | null
+          updated_at?: string | null
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "orders_pickup_location_id_fkey"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["pickup_location_id"]
+          },
           {
             foreignKeyName: "orders_pickup_location_id_fkey"
             columns: ["pickup_location_id"]
@@ -645,6 +697,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "points_sold_by_brand_location"
             referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "orders_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "orders_user_id_fkey"
@@ -694,6 +753,13 @@ export type Database = {
           registration_fee?: number | null
         }
         Relationships: [
+          {
+            foreignKeyName: "pickup_locations_agent_user_id_fkey1"
+            columns: ["agent_user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
+          },
           {
             foreignKeyName: "pickup_locations_agent_user_id_fkey1"
             columns: ["agent_user_id"]
@@ -752,6 +818,13 @@ export type Database = {
             foreignKeyName: "point_transactions_related_order_id_fkey"
             columns: ["related_order_id"]
             isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["order_id"]
+          },
+          {
+            foreignKeyName: "point_transactions_related_order_id_fkey"
+            columns: ["related_order_id"]
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["order_id"]
           },
@@ -761,6 +834,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "orders"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "point_transactions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "point_transactions_user_id_fkey"
@@ -897,6 +977,13 @@ export type Database = {
             foreignKeyName: "prepay_plans_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "prepay_plans_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["customer_id"]
           },
@@ -935,6 +1022,13 @@ export type Database = {
           updated_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "product_inventory_location_fk"
+            columns: ["pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["pickup_location_id"]
+          },
           {
             foreignKeyName: "product_inventory_location_fk"
             columns: ["pickup_location_id"]
@@ -1033,7 +1127,6 @@ export type Database = {
           points_earned: number | null
           price: number
           quantity_label: string | null
-          stock_quantity: number | null
           tax_id: string | null
           updated_at: string | null
         }
@@ -1050,7 +1143,6 @@ export type Database = {
           points_earned?: number | null
           price: number
           quantity_label?: string | null
-          stock_quantity?: number | null
           tax_id?: string | null
           updated_at?: string | null
         }
@@ -1067,7 +1159,6 @@ export type Database = {
           points_earned?: number | null
           price?: number
           quantity_label?: string | null
-          stock_quantity?: number | null
           tax_id?: string | null
           updated_at?: string | null
         }
@@ -1208,6 +1299,13 @@ export type Database = {
             foreignKeyName: "profiles_assigned_location_id_fkey"
             columns: ["assigned_location_id"]
             isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "profiles_assigned_location_id_fkey"
+            columns: ["assigned_location_id"]
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["pickup_location_id"]
           },
@@ -1230,6 +1328,13 @@ export type Database = {
             columns: ["assigned_location_id"]
             isOneToOne: false
             referencedRelation: "points_sold_by_brand_location"
+            referencedColumns: ["pickup_location_id"]
+          },
+          {
+            foreignKeyName: "profiles_default_pickup_location_id_fkey"
+            columns: ["default_pickup_location_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
             referencedColumns: ["pickup_location_id"]
           },
           {
@@ -1295,6 +1400,13 @@ export type Database = {
             foreignKeyName: "referrals_referee_id_fkey"
             columns: ["referee_id"]
             isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "referrals_referee_id_fkey"
+            columns: ["referee_id"]
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["customer_id"]
           },
@@ -1304,6 +1416,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_referrer_id_fkey"
+            columns: ["referrer_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "referrals_referrer_id_fkey"
@@ -1347,6 +1466,28 @@ export type Database = {
       }
     }
     Views: {
+      order_details: {
+        Row: {
+          created_at: string | null
+          customer_email: string | null
+          customer_id: string | null
+          customer_name: string | null
+          items: Json | null
+          order_id: string | null
+          order_number: string | null
+          payment_method: Database["public"]["Enums"]["payment_method"] | null
+          pickup_location_address: string | null
+          pickup_location_id: string | null
+          pickup_location_name: string | null
+          rejected_reason: string | null
+          status: Database["public"]["Enums"]["order_status"] | null
+          subtotal_amount: number | null
+          tax_amount: number | null
+          total_amount: number | null
+          total_points_redeemed: number | null
+        }
+        Relationships: []
+      }
       order_details_view: {
         Row: {
           created_at: string | null
@@ -1479,7 +1620,6 @@ export type Database = {
       place_order: {
         Args: {
           p_payment_method: Database["public"]["Enums"]["payment_method"]
-          p_pickup_location_id: string
         }
         Returns: Json
       }
@@ -1501,6 +1641,7 @@ export type Database = {
           p_full_name: string
           p_gender: Database["public"]["Enums"]["gender_type"]
           p_landmark: string
+          p_location_id: string
           p_nationality: string
           p_pincode: string
           p_referral_code?: string
@@ -1512,7 +1653,6 @@ export type Database = {
         Args: { p_action: string; p_request_id: string }
         Returns: undefined
       }
-      start_membership_payment: { Args: never; Returns: string }
       suggest_alternative_product: {
         Args: {
           p_note?: string
@@ -1522,6 +1662,10 @@ export type Database = {
           p_suggested_product_id: string
         }
         Returns: undefined
+      }
+      update_user_default_location: {
+        Args: { p_location_id: string }
+        Returns: Json
       }
       upsert_product_with_inventory: {
         Args: {

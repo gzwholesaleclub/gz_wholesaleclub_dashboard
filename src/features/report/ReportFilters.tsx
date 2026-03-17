@@ -40,6 +40,14 @@ export function ReportFilters({
     setStartDate(start.toISOString().split('T')[0]);
     setEndDate(end.toISOString().split('T')[0]);
   };
+  
+  const handleThisYear = () => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), 0, 1);
+    
+    setStartDate(start.toISOString().split('T')[0]);
+    setEndDate(now.toISOString().split('T')[0]);
+  };
 
   return (
     <div className="flex flex-wrap items-center gap-4 mb-6 bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
@@ -121,6 +129,14 @@ export function ReportFilters({
             onClick={handleThisMonth}
           >
             This Month
+          </Button>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            className="rounded-lg border-gray-200 hover:bg-gray-50 h-8"
+            onClick={handleThisYear}
+          >
+            This Year
           </Button>
         </div>
       </div>

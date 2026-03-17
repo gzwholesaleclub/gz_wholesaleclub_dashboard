@@ -26,7 +26,9 @@ export function SalesReportTable({ data, isLoading }: { data: SalesReport[], isL
           <TableRow>
             <TableHead className="font-bold text-gray-900 px-4">Period</TableHead>
             <TableHead className="font-bold text-gray-900 text-right px-4">Orders</TableHead>
-            <TableHead className="font-bold text-gray-900 text-right px-4">Total Sales</TableHead>
+            <TableHead className="font-bold text-gray-900 text-right px-4">Subtotal</TableHead>
+            <TableHead className="font-bold text-gray-900 text-right px-4">Tax</TableHead>
+            <TableHead className="font-bold text-gray-900 text-right px-4">Revenue</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -35,8 +37,10 @@ export function SalesReportTable({ data, isLoading }: { data: SalesReport[], isL
               <TableCell className="font-medium text-gray-700 px-4">
                 {formatDate(row.period)}
               </TableCell>
-              <TableCell className="text-right text-gray-600 px-4">{row.total_orders}</TableCell>
-              <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(Number(row.total_sales))}</TableCell>
+              <TableCell className="text-right text-gray-600 px-4">{row.order_count}</TableCell>
+              <TableCell className="text-right text-gray-600 px-4">{formatUSD(Number(row.subtotal))}</TableCell>
+              <TableCell className="text-right text-gray-600 px-4">{formatUSD(Number(row.tax))}</TableCell>
+              <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(Number(row.revenue))}</TableCell>
             </TableRow>
           ))}
         </TableBody>

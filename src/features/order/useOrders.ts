@@ -93,7 +93,7 @@ export function useOrder(id?: string | number, options?: object) {
       if (!id) return null;
 
       const { data, error } = await supabase
-        .from("order_details_view")
+        .from("order_details")
         .select("*")
         .eq("order_id", id)
         .single();
