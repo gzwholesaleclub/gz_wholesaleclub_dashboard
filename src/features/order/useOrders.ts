@@ -34,7 +34,7 @@ export function useOrders(customerId?: string) {
     queryFn: async (): Promise<{ data: Order[]; totalCount: number }> => {
       let query = supabase
         .from("orders")
-        .select("*,profiles!inner(full_name), pickup_locations!inner(name)", { count: "exact" })
+        .select("*,customer:profiles!orders_user_id_fkey!inner(full_name), pickup_locations!inner(name)", { count: "exact" })
 
 
       if(customerId){

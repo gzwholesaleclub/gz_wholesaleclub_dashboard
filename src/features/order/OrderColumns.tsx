@@ -9,7 +9,7 @@ import { formatUSD } from "@/utils/currency";
 
 type Order = Tables<"orders">;
 type OrderWithRelations = Order & {
-  profiles?: {
+  customer?: {
     full_name: string | null;
   };
   pickup_locations?: {
@@ -64,7 +64,7 @@ export const OrderColumns: ColumnDef<OrderWithRelations>[] = [
     accessorKey: "user_id",
     header: "Customer",
     cell: ({ row }) => {
-      const user = row.original.profiles;
+      const user = row.original.customer;
       return (
         <span className="text-sm text-gray-600">
           {user?.full_name || '-'}
