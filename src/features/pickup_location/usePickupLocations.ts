@@ -32,7 +32,7 @@ export function usePickupLocations() {
     queryFn: async (): Promise<{ data: PickupLocation[]; totalCount: number }> => {
       let query = supabase
         .from("pickup_locations")
-        .select("*,profiles!agent_user_id(id, full_name)", { count: "exact" })
+        .select("*", { count: "exact" })
         .eq("is_deleted", false);
 
       // 🔍 Search
