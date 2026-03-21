@@ -52,7 +52,7 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
     cell: ({ row }) => {
       const isRead = row.getValue("is_read") as boolean;
       return (
-        <span className={`px-2 py-1 rounded-full text-xs ${isRead ? 'bg-gray-100 text-gray-600' : 'bg-blue-100 text-blue-600'}`}>
+        <span className={`px-2 py-1 rounded-full text-xs ${isRead ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-600'}`}>
           {isRead ? 'Read' : 'Unread'}
         </span>
       );

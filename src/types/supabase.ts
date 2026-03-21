@@ -616,6 +616,7 @@ export type Database = {
           order_number: string
           payment_method: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id: string | null
+          processed_by_agent_id: string | null
           rejected_reason: string | null
           service_charge_amount: number | null
           status: Database["public"]["Enums"]["order_status"] | null
@@ -634,6 +635,7 @@ export type Database = {
           order_number: string
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id?: string | null
+          processed_by_agent_id?: string | null
           rejected_reason?: string | null
           service_charge_amount?: number | null
           status?: Database["public"]["Enums"]["order_status"] | null
@@ -652,6 +654,7 @@ export type Database = {
           order_number?: string
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id?: string | null
+          processed_by_agent_id?: string | null
           rejected_reason?: string | null
           service_charge_amount?: number | null
           status?: Database["public"]["Enums"]["order_status"] | null
@@ -699,6 +702,27 @@ export type Database = {
             referencedColumns: ["pickup_location_id"]
           },
           {
+            foreignKeyName: "orders_processed_by_agent_id_fkey"
+            columns: ["processed_by_agent_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "orders_processed_by_agent_id_fkey"
+            columns: ["processed_by_agent_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "orders_processed_by_agent_id_fkey"
+            columns: ["processed_by_agent_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "orders_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
@@ -724,7 +748,6 @@ export type Database = {
       pickup_locations: {
         Row: {
           address: string
-          agent_user_id: string | null
           created_at: string | null
           id: string
           is_active: boolean
@@ -734,7 +757,6 @@ export type Database = {
         }
         Insert: {
           address: string
-          agent_user_id?: string | null
           created_at?: string | null
           id?: string
           is_active?: boolean
@@ -744,7 +766,6 @@ export type Database = {
         }
         Update: {
           address?: string
-          agent_user_id?: string | null
           created_at?: string | null
           id?: string
           is_active?: boolean
@@ -752,29 +773,7 @@ export type Database = {
           name?: string
           registration_fee?: number | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "pickup_locations_agent_user_id_fkey1"
-            columns: ["agent_user_id"]
-            isOneToOne: false
-            referencedRelation: "order_details"
-            referencedColumns: ["customer_id"]
-          },
-          {
-            foreignKeyName: "pickup_locations_agent_user_id_fkey1"
-            columns: ["agent_user_id"]
-            isOneToOne: false
-            referencedRelation: "order_details_view"
-            referencedColumns: ["customer_id"]
-          },
-          {
-            foreignKeyName: "pickup_locations_agent_user_id_fkey1"
-            columns: ["agent_user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       point_transactions: {
         Row: {
@@ -1566,37 +1565,70 @@ export type Database = {
       }
       generate_order_number: { Args: never; Returns: string }
       get_admin_dashboard_insights: { Args: never; Returns: Json }
+      get_agent_available_products: {
+        Args: { p_search?: string }
+        Returns: Json
+      }
       get_agent_order_detail: { Args: { p_order_id: string }; Returns: Json }
       get_agent_orders: {
         Args: { p_status?: Database["public"]["Enums"]["order_status"] }
         Returns: Json
       }
-      get_agent_sales_report: {
-        Args: { p_end_date: string; p_start_date: string }
-        Returns: {
-          agent_id: string
-          agent_name: string
-          total_orders: number
-          total_sales: number
-        }[]
+      get_agent_report: {
+        Args: {
+          p_agent_id?: string
+          p_date_from?: string
+          p_date_to?: string
+          p_location_id?: string
+          p_page?: number
+          p_page_size?: number
+        }
+        Returns: Json
       }
       get_checkout_details: { Args: never; Returns: Json }
       get_home_data: {
         Args: { p_category_id?: string; p_search?: string }
         Returns: Json
       }
+      get_membership_report: {
+        Args: {
+          p_date_from?: string
+          p_date_to?: string
+          p_interval?: string
+          p_location_id?: string
+          p_membership_status?: string
+          p_membership_type?: string
+          p_page?: number
+          p_page_size?: number
+        }
+        Returns: Json
+      }
+      get_points_report: {
+        Args: {
+          p_date_from?: string
+          p_date_to?: string
+          p_location_id?: string
+          p_page?: number
+          p_page_size?: number
+          p_transaction_type?: string
+        }
+        Returns: Json
+      }
       get_product_offer_price: {
         Args: { p_product_id: string }
         Returns: number
       }
-      get_product_sales_report: {
-        Args: { p_end_date: string; p_start_date: string }
-        Returns: {
-          product_id: string
-          product_name: string
-          total_quantity: number
-          total_revenue: number
-        }[]
+      get_product_report: {
+        Args: {
+          p_brand_id?: string
+          p_category_id?: string
+          p_date_from?: string
+          p_date_to?: string
+          p_location_id?: string
+          p_page?: number
+          p_page_size?: number
+        }
+        Returns: Json
       }
       get_products_by_banner: { Args: { p_banner_id: string }; Returns: Json }
       get_products_categories: {
@@ -1605,17 +1637,31 @@ export type Database = {
       }
       get_profile: { Args: never; Returns: Json }
       get_sales_report: {
-        Args: { p_end_date: string; p_interval?: string; p_start_date: string }
-        Returns: {
-          period: string
-          total_orders: number
-          total_sales: number
-        }[]
+        Args: {
+          p_date_from?: string
+          p_date_to?: string
+          p_location_id?: string
+          p_page?: number
+          p_page_size?: number
+          p_payment_method?: string
+          p_status?: string
+        }
+        Returns: Json
+      }
+      get_today_notifications: { Args: never; Returns: Json }
+      get_user_order_detail: { Args: { p_order_id: string }; Returns: Json }
+      get_user_orders: {
+        Args: { p_status?: Database["public"]["Enums"]["order_status"] }
+        Returns: Json
       }
       get_user_points_summary: { Args: never; Returns: Json }
       get_user_role: { Args: never; Returns: string }
       is_admin: { Args: never; Returns: boolean }
       is_blocked: { Args: never; Returns: boolean }
+      mark_notification_as_read: {
+        Args: { p_notification_id: string }
+        Returns: undefined
+      }
       pay_with_points: { Args: { p_order_id: string }; Returns: undefined }
       place_order: {
         Args: {
@@ -1703,6 +1749,8 @@ export type Database = {
         | "prepay_end_options"
         | "alternative_suggested"
         | "order_cancelled"
+        | "order_rejected"
+        | "admin_announcement"
       order_status:
         | "pending"
         | "confirmed_by_agent"
@@ -1865,6 +1913,8 @@ export const Constants = {
         "prepay_end_options",
         "alternative_suggested",
         "order_cancelled",
+        "order_rejected",
+        "admin_announcement",
       ],
       order_status: [
         "pending",
