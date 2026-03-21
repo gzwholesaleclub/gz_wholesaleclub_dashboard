@@ -25,10 +25,11 @@ export function useNotifications() {
 
   const search = searchParams.get("search");
   const sort = searchParams.get("sort");
+  const status = searchParams.get("status");
   const page = Number(searchParams.get("page") ?? 1);
 
   return useQuery({
-    queryKey: ["notifications", page, PAGE_SIZE, search, sort],
+    queryKey: ["notifications", page, PAGE_SIZE, search, sort, status],
     queryFn: async (): Promise<{ data: Notification[]; totalCount: number }> => {
       let query = supabase
         .from("notifications")
@@ -39,7 +40,17 @@ export function useNotifications() {
         query = query.or(`message.ilike.%${search}%,profiles.full_name.ilike.%${search}%,event.ilike.%${search}%`);
       }
 
-      // 🔃 Sort (example: created_at-asc, read-desc)
+      // 📋 Filter by status
+      if (status === "read") {
+        query = query.eq("is_read", true);
+      } else if (status === "unread") {
+        query = query.eq("is_read", false);
+      }
+
+      // Filter out deleted notifications
+      query = query.eq("is_deleted", false);
+
+      // 🔃 Sort (example: created_at-desc)
       if (sort) {
         const [field, direction] = sort.split("-");
         query = query.order(field, {
@@ -154,7 +165,7 @@ export function useDeleteNotification() {
     mutationFn: async (id: string | number) => {
       const { error } = await supabase
         .from("notifications")
-        .delete()
+        .update({ is_deleted: true })
         .eq("id", id);
 
       if (error) throw error;

@@ -46,41 +46,13 @@ export function NotificationTableToolbar({ onRefetch, isLoading = false }: Notif
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">All Status</SelectItem>
-          <SelectItem value="pending_payment">Pending Payment</SelectItem>
-          <SelectItem value="active">Active</SelectItem>
-          <SelectItem value="expired">Expired</SelectItem>
-          <SelectItem value="cancelled">Cancelled</SelectItem>
+          <SelectItem value="read">Read</SelectItem>
+          <SelectItem value="unread">Unread</SelectItem>
         </SelectContent>
       </Select>
 
       <Select
-        value={params.get("type") || "all"}
-        onValueChange={(value) => {
-          setParams(prev => {
-            if (value === "all") {
-              prev.delete("type");
-            } else {
-              prev.set("type", value);
-            }
-            prev.set("page", "1");
-            return prev;
-          });
-        }}
-      >
-        <SelectTrigger className="w-[180px]">
-          <SelectValue placeholder="All Types" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">All Types</SelectItem>
-          <SelectItem value="none">None</SelectItem>
-          <SelectItem value="regular">Regular</SelectItem>
-          <SelectItem value="silver_prepay">Silver Prepay</SelectItem>
-          <SelectItem value="gold_prepay">Gold Prepay</SelectItem>
-        </SelectContent>
-      </Select>
-
-      <Select
-        value={params.get("sort") || "full_name-asc"}
+        value={params.get("sort") || "created_at-desc"}
         onValueChange={(value) => {
           setParams(prev => {
             prev.set("sort", value);
@@ -93,10 +65,8 @@ export function NotificationTableToolbar({ onRefetch, isLoading = false }: Notif
           <SelectValue placeholder="Sort by" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="full_name-asc">Name (A-Z)</SelectItem>
-          <SelectItem value="full_name-desc">Name (Z-A)</SelectItem>
-          <SelectItem value="total_points-asc">Points (Low to High)</SelectItem>
-          <SelectItem value="total_points-desc">Points (High to Low)</SelectItem>
+          <SelectItem value="created_at-desc">Newest First</SelectItem>
+          <SelectItem value="created_at-asc">Oldest First</SelectItem>
         </SelectContent>
       </Select>
 

@@ -5,6 +5,8 @@ import { PAGE_SIZE } from "../utils/constants";
 import { NotificationTableToolbar } from "@/features/notifications/NotificationTableToolbar";
 import { NotificationColumns } from "@/features/notifications/notificationColumns";
 import { useNotifications } from "@/features/notifications/useNotifications";
+import { NotificationForm } from "@/features/notifications/NotificationForm";
+import { Button } from "@/components/ui/button";
 
 const NotificationsPage = () => {
   const notifications = useNotifications();
@@ -18,6 +20,9 @@ const NotificationsPage = () => {
             <div className="px-4 lg:px-6">
               <div className="flex justify-between items-start">
                 <NotificationTableToolbar onRefetch={notifications.refetch} isLoading={notifications.isPending} />
+                <NotificationForm>
+                  <Button>Create Notification</Button>
+                </NotificationForm>
               </div>
 
               <NotificationTable

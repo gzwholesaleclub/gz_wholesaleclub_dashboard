@@ -12,6 +12,7 @@ import { useAllPickupLocations } from "@/features/pickup_location/usePickupLocat
 import { supabase } from "@/lib/supabase";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { formatDate } from "@/utils/date";
 
 export function SalesReportTable() {
   const [startDate, setStartDate] = useState("2026-03-01");
@@ -89,13 +90,6 @@ export function SalesReportTable() {
     }
   };
 
-  const formatDate = (iso: string) => new Date(iso).toLocaleDateString();
-
-  const totals = data.reduce((acc, curr) => ({
-    subtotal: acc.subtotal + (curr.subtotal_amount || 0),
-    tax: acc.tax + (curr.tax_amount || 0),
-    total: acc.total + (curr.total_amount || 0),
-  }), { subtotal: 0, tax: 0, total: 0 });
 
   const handleExportPDF = async () => {
     try {
@@ -141,19 +135,19 @@ export function SalesReportTable() {
 
       const tableData = exportData.map((row: any) => [
         row.order_number,
+        formatDate(row.created_at),
         row.customer_name,
         row.location_name,
-        row.payment_method || "-",
+        row.payment_method,
         `$${(row.subtotal_amount || 0).toFixed(2)}`,
         `$${(row.tax_amount || 0).toFixed(2)}`,
         `$${(row.total_amount || 0).toFixed(2)}`,
         row.status,
-        new Date(row.created_at).toLocaleDateString()
       ]);
 
       autoTable(doc, {
         startY: 45,
-        head: [['Order #', 'Customer', 'Location', 'Payment', 'Subtotal', 'Tax', 'Total', 'Status', 'Date']],
+        head: [['Order #', 'Date', 'Customer', 'Location', 'Payment', 'Subtotal', 'Tax', 'Total', 'Status']],
         body: tableData,
         theme: 'grid',
         styles: { fontSize: 8 },
@@ -299,6 +293,7 @@ export function SalesReportTable() {
           <TableHeader className="bg-gray-50/50">
             <TableRow>
               <TableHead className="font-bold text-gray-900 px-4 py-3">Order #</TableHead>
+              <TableHead className="font-bold text-gray-900 px-4">Date</TableHead>
               <TableHead className="font-bold text-gray-900 px-4">Customer</TableHead>
               <TableHead className="font-bold text-gray-900 px-4">Location</TableHead>
               {/* <TableHead className="font-bold text-gray-900 px-4 text-emerald-600">Processed By</TableHead> */}
@@ -308,7 +303,6 @@ export function SalesReportTable() {
               <TableHead className="font-bold text-gray-900 text-right px-4">Total</TableHead>
               {/* <TableHead className="font-bold text-gray-900 text-right px-4">Pts Redeemed</TableHead> */}
               <TableHead className="font-bold text-gray-900 px-4">Status</TableHead>
-              <TableHead className="font-bold text-gray-900 px-4">Date</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -334,6 +328,7 @@ export function SalesReportTable() {
               data.map((row, i) => (
                 <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
                   <TableCell className="font-medium text-gray-900 px-4 py-3">{row.order_number}</TableCell>
+                <TableCell className="text-gray-600 px-4">{formatDate(row.created_at)}</TableCell>
                 <TableCell className="text-gray-700 px-4">{row.customer_name}</TableCell>
                 <TableCell className="text-gray-600 px-4">{row.location_name}</TableCell>
                 {/* <TableCell className="px-4">
@@ -347,7 +342,6 @@ export function SalesReportTable() {
                 <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(row.total_amount)}</TableCell>
                 {/* <TableCell className="text-right text-gray-600 px-4">{row.total_points_redeemed || "-"}</TableCell> */}
                 <TableCell className="px-4">{getStatusBadge(row.status)}</TableCell>
-                <TableCell className="text-gray-600 px-4">{formatDate(row.created_at)}</TableCell>
               </TableRow>
             ))
           )}
@@ -356,10 +350,7 @@ export function SalesReportTable() {
             {data.length > 0 && (
               <TableRow>
                 <TableCell colSpan={5} className="font-bold text-gray-900 px-4 py-4">Page Totals ({data.length} orders)</TableCell>
-                <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(totals.subtotal)}</TableCell>
-                <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(totals.tax)}</TableCell>
-                <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(totals.total)}</TableCell>
-                <TableCell colSpan={2}></TableCell>
+
               </TableRow>
             )}
           </TableFooter>

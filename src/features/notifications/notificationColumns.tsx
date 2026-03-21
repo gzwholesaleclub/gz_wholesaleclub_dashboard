@@ -2,9 +2,44 @@
 import { type ColumnDef } from "@tanstack/react-table";
 import type { Tables } from "../../types/supabase";
 import { formatDateLong } from "@/utils/date";
+import { useDeleteNotification } from "./useNotifications";
+import { Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type Notification = Tables<"notifications"> & {
   profiles?: { full_name: string | null } | null;
+};
+
+const ActionCell = ({ id }: { id: string }) => {
+  const { mutate: deleteNotification, isPending } = useDeleteNotification();
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+
+  return (
+    <>
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          setIsConfirmOpen(true);
+        }}
+        disabled={isPending}
+        className="p-2 text-red-500 hover:bg-red-50 rounded-full transition-colors disabled:opacity-50"
+        title="Delete Notification"
+      >
+        <Trash2 className="w-4 h-4" />
+      </button>
+
+      <ConfirmDialog
+        open={isConfirmOpen}
+        onOpenChange={setIsConfirmOpen}
+        title="Delete Notification"
+        description="Are you sure you want to delete this notification? This action cannot be undone."
+        confirmText="Delete"
+        variant="destructive"
+        onConfirm={() => deleteNotification(id)}
+      />
+    </>
+  );
 };
 
 
@@ -22,7 +57,7 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
     header: "User Name",
     cell: ({ row }) => {
       const full_name = row.original.profiles?.full_name;
-      return full_name || "N/A";
+      return full_name || "All Users";
     },
   },
   {
@@ -52,10 +87,15 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
     cell: ({ row }) => {
       const isRead = row.getValue("is_read") as boolean;
       return (
-        <span className={`px-2 py-1 rounded-full text-xs ${isRead ? 'bg-gray-100 text-gray-600' : 'bg-blue-100 text-blue-600'}`}>
+        <span className={`px-2 py-1 rounded-full text-xs ${isRead ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-600'}`}>
           {isRead ? 'Read' : 'Unread'}
         </span>
       );
     },
+  },
+  {
+    id: "actions",
+    header: "Actions",
+    cell: ({ row }) => <ActionCell id={row.original.id} />
   }
 ];
