@@ -47,6 +47,9 @@ export function useNotifications() {
         query = query.eq("is_read", false);
       }
 
+      // Filter out deleted notifications
+      query = query.eq("is_deleted", false);
+
       // 🔃 Sort (example: created_at-desc)
       if (sort) {
         const [field, direction] = sort.split("-");
@@ -162,7 +165,7 @@ export function useDeleteNotification() {
     mutationFn: async (id: string | number) => {
       const { error } = await supabase
         .from("notifications")
-        .delete()
+        .update({ is_deleted: true })
         .eq("id", id);
 
       if (error) throw error;

@@ -2735,7 +2735,8 @@ CREATE TABLE IF NOT EXISTS "public"."notifications" (
     "prepay_plan_id" "uuid",
     "is_read" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"()
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "is_deleted" boolean DEFAULT false
 );
 
 

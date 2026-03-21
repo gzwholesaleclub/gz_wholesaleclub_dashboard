@@ -357,6 +357,7 @@ export type Database = {
           message: string
           order_id: string | null
           prepay_plan_id: string | null
+          is_deleted: boolean | null
           updated_at: string | null
           user_id: string | null
         }
@@ -368,6 +369,7 @@ export type Database = {
           message: string
           order_id?: string | null
           prepay_plan_id?: string | null
+          is_deleted?: boolean | null
           updated_at?: string | null
           user_id?: string | null
         }
@@ -379,6 +381,7 @@ export type Database = {
           message?: string
           order_id?: string | null
           prepay_plan_id?: string | null
+          is_deleted?: boolean | null
           updated_at?: string | null
           user_id?: string | null
         }
