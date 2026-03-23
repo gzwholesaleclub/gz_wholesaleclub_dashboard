@@ -16,11 +16,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useCreateNotification } from "./useNotifications";
 import { useCustomers } from "@/features/customer/useCustomers";
 import { Checkbox } from "@/components/ui/checkbox";
+import SingleFileUpload from "@/components/SingleFileUpload";
 
 const notificationFormSchema = z.object({
   message: z.string().min(1, "Message is required"),
   user_id: z.string().optional().nullable(),
   send_to_all: z.boolean(),
+  image: z.string().optional().nullable(),
 });
 
 type NotificationFormData = z.infer<typeof notificationFormSchema>;
@@ -40,6 +42,7 @@ export function NotificationForm({ children }: NotificationFormProps) {
       message: "",
       user_id: "",
       send_to_all: false,
+      image: "",
     },
   });
 
@@ -48,6 +51,7 @@ export function NotificationForm({ children }: NotificationFormProps) {
       message: data.message,
       event: "admin_announcement", // or any default event from the accepted enum
       user_id: data.send_to_all ? null : (data.user_id || null),
+      image: data.image || null,
       is_read: false,
     });
 
@@ -83,6 +87,18 @@ export function NotificationForm({ children }: NotificationFormProps) {
                 {form.formState.errors.message.message}
               </p>
             )}
+          </div>
+
+          <div className="space-y-2">
+            <SingleFileUpload
+              value={form.watch("image")}
+              onChange={(url) => form.setValue("image", url || "", { shouldValidate: true })}
+              accept="image/*"
+              label="Notification Image (Optional)"
+              bucket="images"
+              folder="notifications"
+              error={form.formState.errors.image?.message}
+            />
           </div>
 
           <div className="flex items-center gap-2 mt-2">

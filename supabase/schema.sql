@@ -126,7 +126,9 @@ CREATE TYPE "public"."notification_event" AS ENUM (
     'prepay_cancelled',
     'prepay_end_options',
     'alternative_suggested',
-    'order_cancelled'
+    'order_cancelled',
+    'order_rejected',
+    'admin_announcement'
 );
 
 
@@ -375,10 +377,26 @@ FOR r IN
   /* ----------------------------------------
      6️⃣ Apply update
   ---------------------------------------- */
+/* ----------------------------------------
+     6️⃣ Apply update
+  ---------------------------------------- */
   UPDATE orders
   SET
     status = p_new_status,
-    rejected_reason = CASE WHEN p_new_status = 'rejected' THEN p_reason ELSE NULL END,
+    rejected_reason = CASE 
+      WHEN p_new_status = 'rejected' THEN p_reason 
+      ELSE rejected_reason -- Keep existing reason if already set
+    END,
+    
+    -- Sets the ID only if the order is moving FROM pending 
+    -- TO either 'confirmed_by_agent' OR 'rejected'.
+    processed_by_agent_id = CASE 
+      WHEN v_current_status = 'pending' 
+           AND p_new_status IN ('confirmed_by_agent', 'rejected') 
+      THEN v_agent_id 
+      ELSE processed_by_agent_id 
+    END,
+    
     updated_at = now()
   WHERE id = p_order_id;
 
@@ -715,6 +733,54 @@ END;$$;
 ALTER FUNCTION "public"."get_admin_dashboard_insights"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_agent_available_products"("p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_agent_id uuid := auth.uid();
+  v_location_id uuid;
+  result jsonb;
+BEGIN
+  -- 1. Get the location assigned to this specific agent
+  SELECT assigned_location_id INTO v_location_id
+  FROM profiles
+  WHERE id = v_agent_id AND role = 'agent';
+
+  IF v_location_id IS NULL THEN
+    RAISE EXCEPTION 'Unauthorized: User is not an agent or has no assigned location.';
+  END IF;
+
+  -- 2. Fetch products that have stock > 0 at that specific location
+  SELECT COALESCE(jsonb_agg(x), '[]'::jsonb) INTO result
+  FROM (
+    SELECT 
+      p.id,
+      p.name_en,
+      p.name_fr,
+      p.image_url,
+      p.price,
+      p.quantity_label,
+      pi.stock_quantity
+    FROM products p
+    JOIN product_inventory pi ON pi.product_id = p.id
+    WHERE pi.pickup_location_id = v_location_id
+      AND pi.stock_quantity > 0
+      AND p.is_active = true
+      AND p.is_deleted = false
+      -- 3. Apply search filter if provided
+      AND (p_search IS NULL OR p.name_en ILIKE '%' || p_search || '%' OR p.name_fr ILIKE '%' || p_search || '%')
+    ORDER BY p.name_en ASC
+  ) x;
+
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_agent_available_products"("p_search" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -785,25 +851,39 @@ BEGIN
     ),
 
     'items', COALESCE((
-      SELECT jsonb_agg(
-        jsonb_build_object(
-          'order_item_id', oi.id,
-          'product_id', pr.id,
-          'product_name_en', pr.name_en,
-          'product_name_fr', pr.name_fr,
-          'image_url', pr.image_url,
-          'quantity', oi.quantity,
-          'price_at_purchase', oi.price_at_purchase,
-          'points_earned_at_purchase', oi.points_earned_at_purchase,
-          'removed_by_agent', oi.removed_by_agent,
-          'removal_reason', oi.removal_reason
+  SELECT jsonb_agg(
+    jsonb_build_object(
+      'order_item_id', oi.id,
+      'product_id', pr.id,
+      'product_name_en', pr.name_en,
+      'image_url', pr.image_url,
+      'quantity', oi.quantity,
+      'price_at_purchase', oi.price_at_purchase,
+      'removed_by_agent', oi.removed_by_agent,
+      'removal_reason', oi.removal_reason,
+      -- 🆕 Suggested Product Logic
+      'suggested_product', CASE 
+        WHEN oar.id IS NOT NULL THEN jsonb_build_object(
+          'id', spr.id,
+          'name_en', spr.name_en,
+          'image_url', spr.image_url,
+          'price',spr.price,
+          'quantity', oar.suggested_quantity,
+          'status', oar.status
         )
-        ORDER BY oi.created_at
-      )
-      FROM order_items oi
-      JOIN products pr ON pr.id = oi.product_id
-      WHERE oi.order_id = o.id
-    ), '[]'::jsonb)
+        ELSE NULL 
+      END
+    )
+    ORDER BY oi.created_at
+  )
+  FROM order_items oi
+  JOIN products pr ON pr.id = oi.product_id
+  -- Join with the alternative requests table
+  LEFT JOIN order_alternative_requests oar ON oar.order_item_id = oi.id
+  -- Join again with products to get the suggested product details
+  LEFT JOIN products spr ON spr.id = oar.suggested_product_id
+  WHERE oi.order_id = o.id
+), '[]'::jsonb)
 
   )
   INTO result
@@ -845,6 +925,51 @@ BEGIN
   /* ----------------------------------------
      2️⃣ Fetch orders + customer details
   ---------------------------------------- */
+  -- SELECT COALESCE(jsonb_agg(row_to_json(x)), '[]'::jsonb)
+  -- INTO result
+  -- FROM (
+  --   SELECT
+  --     o.id                AS order_id,
+  --     o.order_number,
+  --     o.status,
+  --     o.payment_method,
+  --     o.subtotal_amount,
+  --     o.tax_amount,
+  --     o.service_charge_amount,
+  --     o.total_amount,
+  --     o.total_points_redeemed,
+  --     o.created_at,
+
+  --     /* 🆕 counts */
+  --     (
+  --       SELECT COUNT(*)
+  --       FROM order_items oi
+  --       WHERE oi.order_id = o.id
+  --         AND oi.removed_by_agent = false
+  --     ) AS item_count,
+
+  --     -- customer details
+  --     p.id                AS customer_id,
+  --     p.full_name         AS customer_name,
+  --     p.email             AS customer_email,
+
+  --     -- pickup location
+  --     pl.id               AS pickup_location_id,
+  --     pl.name             AS pickup_location_name,
+  --     pl.address          AS pickup_location_address
+
+  --   FROM orders o
+  --   JOIN profiles p ON p.id = o.user_id
+  --   JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+
+  --   WHERE o.pickup_location_id = v_location_id
+  --     AND (p_status IS NULL OR o.status = p_status)
+
+  --   ORDER BY o.created_at DESC
+  -- ) x;
+  /* ----------------------------------------
+     2️⃣ Fetch orders + customer details
+  ---------------------------------------- */
   SELECT COALESCE(jsonb_agg(row_to_json(x)), '[]'::jsonb)
   INTO result
   FROM (
@@ -860,13 +985,28 @@ BEGIN
       o.total_points_redeemed,
       o.created_at,
 
-      /* 🆕 counts */
+      /* counts */
       (
         SELECT COUNT(*)
         FROM order_items oi
         WHERE oi.order_id = o.id
           AND oi.removed_by_agent = false
       ) AS item_count,
+
+      /* 🆕 Suggested Product Logic */
+      EXISTS (
+        SELECT 1 
+        FROM order_alternative_requests oar 
+        WHERE oar.order_id = o.id 
+          AND oar.status = 'pending'
+      ) AS has_pending_suggestions,
+
+     (
+        SELECT COUNT(id) 
+        FROM order_alternative_requests oar 
+        WHERE oar.order_id = o.id
+          AND oar.status = 'pending' -- ✅ Now only counts pending items
+      ) AS pending_suggestions_count,
 
       -- customer details
       p.id                AS customer_id,
@@ -895,27 +1035,93 @@ END;$$;
 ALTER FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) RETURNS TABLE("agent_id" "uuid", "agent_name" "text", "total_orders" bigint, "total_sales" numeric)
-    LANGUAGE "plpgsql"
-    AS $$
+CREATE OR REPLACE FUNCTION "public"."get_agent_report"("p_date_from" "date" DEFAULT NULL::"date", "p_date_to" "date" DEFAULT NULL::"date", "p_agent_id" "uuid" DEFAULT NULL::"uuid", "p_location_id" "uuid" DEFAULT NULL::"uuid", "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 20) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_offset  int := (p_page - 1) * p_page_size;
+  v_total   int;
+  v_rows    jsonb;
+  v_summary jsonb;
 BEGIN
-  RETURN QUERY
-  SELECT
-    pr.id,
-    pr.full_name,
-    COUNT(o.id),
-    SUM(o.total_amount)
+  -- 🔒 Admin Check
+  IF NOT is_admin() THEN
+    RAISE EXCEPTION 'Unauthorized: admin only';
+  END IF;
+
+  -- 1️⃣ Count distinct agents who have actually processed orders within filters
+  SELECT COUNT(DISTINCT o.processed_by_agent_id)
+  INTO v_total
   FROM orders o
-  JOIN profiles pr ON pr.assigned_location_id = o.pickup_location_id
-  WHERE o.status = 'completed'
-    AND o.created_at BETWEEN p_start_date AND p_end_date
-  GROUP BY pr.id, pr.full_name
-  ORDER BY total_sales DESC;
-END;
-$$;
+  WHERE o.processed_by_agent_id IS NOT NULL
+    AND (p_agent_id    IS NULL OR o.processed_by_agent_id = p_agent_id)
+    AND (p_location_id IS NULL OR o.pickup_location_id = p_location_id)
+    AND (p_date_from   IS NULL OR o.created_at::date >= p_date_from)
+    AND (p_date_to     IS NULL OR o.created_at::date <= p_date_to);
+
+  -- 2️⃣ Fetch Agent-wise performance data
+  SELECT COALESCE(jsonb_agg(r), '[]'::jsonb)
+  INTO v_rows
+  FROM (
+    SELECT
+      a.id                                                    AS agent_id,
+      a.full_name                                             AS agent_name,
+      a.email                                                 AS agent_email,
+      pl.name                                                 AS assigned_location,
+      -- Order Statistics
+      COUNT(o.id)                                             AS total_handled,
+      COUNT(o.id) FILTER (WHERE o.status = 'completed')       AS completed_count,
+      COUNT(o.id) FILTER (WHERE o.status = 'rejected')        AS rejected_count,
+      -- Financials
+      COALESCE(SUM(o.total_amount) FILTER (WHERE o.status = 'completed'), 0) AS revenue_generated,
+      -- Points Logic (Aggregated from order_items)
+      COALESCE(SUM(
+        (SELECT SUM(oi.points_earned_at_purchase * oi.quantity)
+         FROM order_items oi
+         WHERE oi.order_id = o.id AND oi.removed_by_agent = false)
+      ) FILTER (WHERE o.status = 'completed'), 0)             AS points_issued,
+      -- Ratios
+      ROUND(100.0 * COUNT(o.id) FILTER (WHERE o.status = 'completed') / NULLIF(COUNT(o.id), 0), 2) AS completion_rate,
+      ROUND(100.0 * COUNT(o.id) FILTER (WHERE o.status = 'rejected') / NULLIF(COUNT(o.id), 0), 2)  AS rejection_rate
+    FROM orders o
+    JOIN profiles a          ON a.id = o.processed_by_agent_id
+    LEFT JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+    WHERE (p_agent_id    IS NULL OR o.processed_by_agent_id = p_agent_id)
+      AND (p_location_id IS NULL OR o.pickup_location_id = p_location_id)
+      AND (p_date_from   IS NULL OR o.created_at::date >= p_date_from)
+      AND (p_date_to     IS NULL OR o.created_at::date <= p_date_to)
+    GROUP BY a.id, a.full_name, a.email, pl.name
+    ORDER BY total_handled DESC
+    LIMIT p_page_size OFFSET v_offset
+  ) r;
+
+  -- 3️⃣ Overall Summary
+  SELECT jsonb_build_object(
+    'total_agents_active',   COUNT(DISTINCT o.processed_by_agent_id),
+    'total_orders_processed',COUNT(o.id),
+    'total_revenue',         COALESCE(SUM(o.total_amount) FILTER (WHERE o.status = 'completed'), 0),
+    'avg_completion_rate',   ROUND(100.0 * COUNT(o.id) FILTER (WHERE o.status = 'completed') / NULLIF(COUNT(o.id), 0), 2)
+  )
+  INTO v_summary
+  FROM orders o
+  WHERE (p_agent_id    IS NULL OR o.processed_by_agent_id = p_agent_id)
+    AND (p_location_id IS NULL OR o.pickup_location_id = p_location_id)
+    AND (p_date_from   IS NULL OR o.created_at::date >= p_date_from)
+    AND (p_date_to     IS NULL OR o.created_at::date <= p_date_to);
+
+  RETURN jsonb_build_object(
+    'data',        v_rows,
+    'summary',     v_summary,
+    'pagination',  jsonb_build_object(
+      'total_agents', v_total,
+      'current_page', p_page,
+      'total_pages',  CEIL(v_total::numeric / p_page_size)
+    )
+  );
+END;$$;
 
 
-ALTER FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) OWNER TO "postgres";
+ALTER FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_checkout_details"() RETURNS "jsonb"
@@ -1095,6 +1301,16 @@ BEGIN
   ---------------------------------------- */
   SELECT jsonb_build_object(
 
+ /* 🆕 Unread Notifications Count (Today Only) */
+    'unread_notifications_count', (
+      SELECT count(*) 
+      FROM notifications 
+      WHERE (user_id = v_user_id OR user_id IS NULL) -- Personal or Global
+        AND is_read = false 
+        AND is_deleted = false
+        AND created_at::date = CURRENT_DATE -- 👈 Strictly Today
+    ),
+
     /* ---------------- Banners ---------------- */
     'banners', (
       SELECT COALESCE(jsonb_agg(
@@ -1181,6 +1397,216 @@ END;$$;
 ALTER FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_membership_report"("p_interval" "text" DEFAULT 'monthly'::"text", "p_date_from" "date" DEFAULT NULL::"date", "p_date_to" "date" DEFAULT NULL::"date", "p_location_id" "uuid" DEFAULT NULL::"uuid", "p_membership_type" "text" DEFAULT NULL::"text", "p_membership_status" "text" DEFAULT NULL::"text", "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 20) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_offset  int := (p_page - 1) * p_page_size;
+  v_total   int;
+  v_rows    jsonb;
+  v_summary jsonb;
+BEGIN
+  IF NOT is_admin() THEN
+    RAISE EXCEPTION 'Unauthorized: admin only';
+  END IF;
+
+  SELECT COUNT(*)
+  INTO v_total
+  FROM profiles p
+  LEFT JOIN membership_payments mp
+    ON mp.user_id = p.id AND mp.status = 'success'
+  WHERE p.role = 'customer'
+    AND p.is_deleted = false
+    AND (p_membership_type   IS NULL OR p.membership_type::text   = p_membership_type)
+    AND (p_membership_status IS NULL OR p.membership_status::text = p_membership_status)
+    AND (p_date_from IS NULL OR p.membership_start_date >= p_date_from)
+    AND (p_date_to   IS NULL OR p.membership_start_date <= p_date_to)
+    AND (p_location_id IS NULL OR mp.pickup_location_id = p_location_id);
+
+  SELECT COALESCE(jsonb_agg(r), '[]'::jsonb)
+  INTO v_rows
+  FROM (
+    SELECT
+      p.membership_id,
+      p.full_name,
+      p.email,
+      p.gender,
+      p.city,
+      p.state,
+      -- Location from most recent successful payment
+      (SELECT pl.name
+       FROM membership_payments mp2
+       JOIN pickup_locations pl ON pl.id = mp2.pickup_location_id
+       WHERE mp2.user_id = p.id AND mp2.status = 'success'
+       ORDER BY mp2.created_at DESC LIMIT 1)               AS location_name,
+      p.membership_type,
+      p.membership_status,
+      p.membership_start_date,
+      p.membership_end_date,
+      -- Total paid (sum of all successful membership payments)
+      COALESCE((
+        SELECT SUM(mp3.amount)
+        FROM membership_payments mp3
+        WHERE mp3.user_id = p.id AND mp3.status = 'success'
+      ), 0)                                                AS total_membership_paid,
+      -- Order stats
+      (SELECT COUNT(*) FROM orders o
+       WHERE o.user_id = p.id AND o.status = 'completed'
+         AND (p_date_from IS NULL OR o.created_at::date >= p_date_from)
+         AND (p_date_to   IS NULL OR o.created_at::date <= p_date_to))
+                                                           AS total_orders,
+      (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o
+       WHERE o.user_id = p.id AND o.status = 'completed'
+         AND (p_date_from IS NULL OR o.created_at::date >= p_date_from)
+         AND (p_date_to   IS NULL OR o.created_at::date <= p_date_to))
+                                                           AS total_spent,
+      p.total_points                                       AS current_points_balance,
+      p.created_at                                         AS member_since
+    FROM profiles p
+    LEFT JOIN membership_payments mp
+      ON mp.user_id = p.id AND mp.status = 'success'
+    WHERE p.role = 'customer'
+      AND p.is_deleted = false
+      AND (p_membership_type   IS NULL OR p.membership_type::text   = p_membership_type)
+      AND (p_membership_status IS NULL OR p.membership_status::text = p_membership_status)
+      AND (p_date_from IS NULL OR p.membership_start_date >= p_date_from)
+      AND (p_date_to   IS NULL OR p.membership_start_date <= p_date_to)
+      AND (p_location_id IS NULL OR mp.pickup_location_id = p_location_id)
+    GROUP BY p.id
+    ORDER BY p.membership_start_date DESC NULLS LAST
+    LIMIT p_page_size OFFSET v_offset
+  ) r;
+
+  SELECT jsonb_build_object(
+    'total_members',         COUNT(*),
+    'active_members',        COUNT(*) FILTER (WHERE p.membership_status = 'active'),
+    'expired_members',       COUNT(*) FILTER (WHERE p.membership_status = 'expired'),
+    'cancelled_members',     COUNT(*) FILTER (WHERE p.membership_status = 'cancelled'),
+    'regular_members',       COUNT(*) FILTER (WHERE p.membership_type   = 'regular'),
+    'silver_prepay_members', COUNT(*) FILTER (WHERE p.membership_type   = 'silver_prepay'),
+    'gold_prepay_members',   COUNT(*) FILTER (WHERE p.membership_type   = 'gold_prepay'),
+    'total_membership_revenue', COALESCE((
+      SELECT SUM(mp4.amount) FROM membership_payments mp4
+      WHERE mp4.status = 'success'
+        AND (p_location_id IS NULL OR mp4.pickup_location_id = p_location_id)
+    ), 0)
+  )
+  INTO v_summary
+  FROM profiles p
+  WHERE p.role = 'customer'
+    AND p.is_deleted = false
+    AND (p_membership_type   IS NULL OR p.membership_type::text   = p_membership_type)
+    AND (p_membership_status IS NULL OR p.membership_status::text = p_membership_status)
+    AND (p_date_from IS NULL OR p.membership_start_date >= p_date_from)
+    AND (p_date_to   IS NULL OR p.membership_start_date <= p_date_to);
+
+  RETURN jsonb_build_object(
+    'data',       v_rows,
+    'summary',    v_summary,
+    'pagination', jsonb_build_object(
+      'total',      v_total,
+      'page',       p_page,
+      'page_size',  p_page_size,
+      'total_pages',CEIL(v_total::numeric / p_page_size)
+    )
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_membership_type" "text", "p_membership_status" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_points_report"("p_date_from" "date" DEFAULT NULL::"date", "p_date_to" "date" DEFAULT NULL::"date", "p_location_id" "uuid" DEFAULT NULL::"uuid", "p_transaction_type" "text" DEFAULT NULL::"text", "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 20) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_offset  int := (p_page - 1) * p_page_size;
+  v_total   int;
+  v_rows    jsonb;
+  v_summary jsonb;
+BEGIN
+  -- 🔒 Admin Security Check
+  IF NOT is_admin() THEN
+    RAISE EXCEPTION 'Unauthorized: admin only';
+  END IF;
+
+  -- 1️⃣ Count total transactions matching filters
+  SELECT COUNT(*)
+  INTO v_total
+  FROM point_transactions pt
+  LEFT JOIN orders o ON o.id = pt.related_order_id
+  WHERE (p_date_from        IS NULL OR pt.created_at::date  >= p_date_from)
+    AND (p_date_to          IS NULL OR pt.created_at::date  <= p_date_to)
+    AND (p_transaction_type IS NULL OR pt.transaction_type::text = p_transaction_type)
+    AND (p_location_id      IS NULL OR o.pickup_location_id = p_location_id);
+
+  -- 2️⃣ Fetch Transaction Rows
+  SELECT COALESCE(jsonb_agg(r), '[]'::jsonb)
+  INTO v_rows
+  FROM (
+    SELECT
+      pt.id                       AS transaction_id,
+      p.membership_id,
+      p.full_name                 AS customer_name,
+      p.email                     AS customer_email,
+      pt.transaction_type,
+      pt.point,
+      pt.description,
+      o.order_number              AS related_order_number,
+      pl.name                     AS location_name,
+      pt.created_at
+    FROM point_transactions pt
+    JOIN profiles p ON p.id = pt.user_id
+    LEFT JOIN orders          o  ON o.id  = pt.related_order_id
+    LEFT JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+    WHERE (p_date_from        IS NULL OR pt.created_at::date  >= p_date_from)
+      AND (p_date_to          IS NULL OR pt.created_at::date  <= p_date_to)
+      AND (p_transaction_type IS NULL OR pt.transaction_type::text = p_transaction_type)
+      AND (p_location_id      IS NULL OR o.pickup_location_id = p_location_id)
+    ORDER BY pt.created_at DESC
+    LIMIT p_page_size OFFSET v_offset
+  ) r;
+
+  -- 3️⃣ Summary Calculation (Aggregates based on filters)
+  SELECT jsonb_build_object(
+    'total_transactions',    COUNT(*),
+    'issued_total',          COALESCE(SUM(pt.point) FILTER (WHERE pt.point > 0), 0),
+    'redeemed_total',        ABS(COALESCE(SUM(pt.point) FILTER (WHERE pt.point < 0), 0)),
+    'breakdown', jsonb_build_object(
+        'purchase_earned',   COALESCE(SUM(pt.point) FILTER (WHERE pt.transaction_type = 'purchase_earned'), 0),
+        'weekly_bonus',      COALESCE(SUM(pt.point) FILTER (WHERE pt.transaction_type = 'weekly_bonus'), 0),
+        'referral_bonus',    COALESCE(SUM(pt.point) FILTER (WHERE pt.transaction_type = 'referral_bonus'), 0),
+        'redeemed',          ABS(COALESCE(SUM(pt.point) FILTER (WHERE pt.transaction_type = 'redeemed_for_purchase'), 0))
+    )
+  )
+  INTO v_summary
+  FROM point_transactions pt
+  LEFT JOIN orders o ON o.id = pt.related_order_id
+  WHERE (p_date_from        IS NULL OR pt.created_at::date  >= p_date_from)
+    AND (p_date_to          IS NULL OR pt.created_at::date  <= p_date_to)
+    AND (p_transaction_type IS NULL OR pt.transaction_type::text = p_transaction_type)
+    AND (p_location_id      IS NULL OR o.pickup_location_id = p_location_id);
+
+  -- 4️⃣ Return combined result
+  RETURN jsonb_build_object(
+    'data',        v_rows,
+    'summary',     v_summary,
+    'pagination',  jsonb_build_object(
+      'total_records', v_total,
+      'current_page',  p_page,
+      'total_pages',   CEIL(v_total::numeric / p_page_size)
+    )
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") RETURNS numeric
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1240,28 +1666,109 @@ END;$$;
 ALTER FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) RETURNS TABLE("product_id" "uuid", "product_name" "text", "total_quantity" bigint, "total_revenue" numeric)
-    LANGUAGE "plpgsql"
-    AS $$
+CREATE OR REPLACE FUNCTION "public"."get_product_report"("p_date_from" "date" DEFAULT NULL::"date", "p_date_to" "date" DEFAULT NULL::"date", "p_location_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 20) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_offset  int := (p_page - 1) * p_page_size;
+  v_total   int;
+  v_rows    jsonb;
+  v_summary jsonb;
 BEGIN
-  RETURN QUERY
-  SELECT
-    p.id,
-    p.name_en,
-    SUM(oi.quantity) AS total_quantity,
-    SUM(oi.price_at_purchase * oi.quantity) AS total_revenue
+  -- 🔒 Admin Security Check
+  IF NOT is_admin() THEN
+    RAISE EXCEPTION 'Unauthorized: admin only';
+  END IF;
+
+  -- 1️⃣ Count only products that have at least one COMPLETED order
+  -- This ensures pagination 'total_records' matches the actual rows returned
+  SELECT COUNT(DISTINCT oi.product_id)
+  INTO v_total
   FROM order_items oi
   JOIN orders o ON o.id = oi.order_id
   JOIN products p ON p.id = oi.product_id
-  WHERE o.status = 'completed'
-    AND o.created_at BETWEEN p_start_date AND p_end_date
-  GROUP BY p.id, p.name_en
-  ORDER BY total_revenue DESC;
-END;
-$$;
+  WHERE p.is_deleted = false
+    AND o.status = 'completed' -- Strict filter
+    AND (p_category_id IS NULL OR p.category_id = p_category_id)
+    AND (p_brand_id    IS NULL OR p.brand_id    = p_brand_id)
+    AND (p_location_id IS NULL OR o.pickup_location_id = p_location_id)
+    AND (p_date_from   IS NULL OR o.created_at::date >= p_date_from)
+    AND (p_date_to     IS NULL OR o.created_at::date <= p_date_to);
+
+  -- 2️⃣ Fetch Product Data
+  SELECT COALESCE(jsonb_agg(r), '[]'::jsonb)
+  INTO v_rows
+  FROM (
+    SELECT
+      p.id                                                          AS product_id,
+      p.name_en                                                     AS product_name,
+      p.price                                                       AS current_base_price,
+      p.quantity_label,
+      c.name_en                                                     AS category_name,
+      b.name_en                                                     AS brand_name,
+      -- Sales aggregates (Strictly Completed)
+      SUM(oi.quantity)                                              AS units_sold,
+      SUM(oi.price_at_purchase * oi.quantity)                       AS revenue,
+      SUM(oi.tax_amount)                                            AS tax_collected,
+      -- Stock Logic
+      COALESCE((
+        SELECT SUM(pi.stock_quantity)
+        FROM product_inventory pi
+        WHERE pi.product_id = p.id
+          AND (p_location_id IS NULL OR pi.pickup_location_id = p_location_id)
+      ), 0)                                                         AS stock_remaining
+    FROM products p
+    LEFT JOIN categories c ON c.id = p.category_id
+    LEFT JOIN brands b     ON b.id = p.brand_id
+    -- INNER JOIN forces exclusion of products with no completed orders
+    JOIN order_items oi ON oi.product_id = p.id AND oi.removed_by_agent = false 
+    JOIN orders o ON o.id = oi.order_id 
+      AND o.status = 'completed' -- Strict filter
+      AND (p_location_id IS NULL OR o.pickup_location_id = p_location_id)
+      AND (p_date_from   IS NULL OR o.created_at::date >= p_date_from)
+      AND (p_date_to     IS NULL OR o.created_at::date <= p_date_to)
+    WHERE p.is_deleted = false
+      AND (p_category_id IS NULL OR p.category_id = p_category_id)
+      AND (p_brand_id    IS NULL OR p.brand_id    = p_brand_id)
+    GROUP BY p.id, p.name_en, p.price, p.quantity_label, c.name_en, b.name_en
+    ORDER BY revenue DESC
+    LIMIT p_page_size OFFSET v_offset
+  ) r;
+
+  -- 3️⃣ Global Summary (Strictly Completed)
+  SELECT jsonb_build_object(
+    'total_products_with_sales', v_total,
+    'total_units_sold',          COALESCE(SUM(oi.quantity), 0),
+    'total_revenue',             COALESCE(SUM(oi.price_at_purchase * oi.quantity), 0),
+    'total_tax_collected',       COALESCE(SUM(oi.tax_amount), 0)
+  )
+  INTO v_summary
+  FROM order_items oi
+  JOIN orders o ON o.id = oi.order_id
+  JOIN products p ON p.id = oi.product_id
+  WHERE o.status = 'completed' -- Strict filter
+    AND p.is_deleted = false
+    AND oi.removed_by_agent = false
+    AND (p_location_id IS NULL OR o.pickup_location_id = p_location_id)
+    AND (p_category_id IS NULL OR p.category_id = p_category_id)
+    AND (p_brand_id    IS NULL OR p.brand_id    = p_brand_id)
+    AND (p_date_from   IS NULL OR o.created_at::date >= p_date_from)
+    AND (p_date_to     IS NULL OR o.created_at::date <= p_date_to);
+
+  -- 4️⃣ Return Result
+  RETURN jsonb_build_object(
+    'data',        v_rows,
+    'summary',     v_summary,
+    'pagination',  jsonb_build_object(
+      'total_records', v_total,
+      'current_page',  p_page,
+      'total_pages',   CEIL(v_total::numeric / p_page_size)
+    )
+  );
+END;$$;
 
 
-ALTER FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) OWNER TO "postgres";
+ALTER FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") RETURNS "jsonb"
@@ -1536,25 +2043,310 @@ END;$$;
 ALTER FUNCTION "public"."get_profile"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text" DEFAULT 'day'::"text") RETURNS TABLE("period" timestamp with time zone, "total_orders" bigint, "total_sales" numeric)
-    LANGUAGE "plpgsql"
+CREATE OR REPLACE FUNCTION "public"."get_sales_report"("p_date_from" "date" DEFAULT NULL::"date", "p_date_to" "date" DEFAULT NULL::"date", "p_location_id" "uuid" DEFAULT NULL::"uuid", "p_status" "text" DEFAULT NULL::"text", "p_payment_method" "text" DEFAULT NULL::"text", "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 20) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
     AS $$
+DECLARE
+  v_offset     int  := (p_page - 1) * p_page_size;
+  v_total      int;
+  v_rows       jsonb;
+  v_summary    jsonb;
 BEGIN
-  RETURN QUERY
-  SELECT
-    date_trunc(p_interval, o.created_at) AS period,
-    COUNT(o.id) AS total_orders,
-    SUM(o.total_amount) AS total_sales
+  -- 🔒 Security Check
+  IF NOT is_admin() THEN
+    RAISE EXCEPTION 'Unauthorized: admin only';
+  END IF;
+
+  -- 1️⃣ Total count for pagination
+  SELECT COUNT(*)
+  INTO v_total
   FROM orders o
-  WHERE o.status = 'completed'
-    AND o.created_at BETWEEN p_start_date AND p_end_date
-  GROUP BY period
-  ORDER BY period;
+  WHERE (p_date_from    IS NULL OR o.created_at::date >= p_date_from)
+    AND (p_date_to      IS NULL OR o.created_at::date <= p_date_to)
+    AND (p_location_id  IS NULL OR o.pickup_location_id = p_location_id)
+    AND (p_status       IS NULL OR o.status::text = p_status)
+    AND (p_payment_method IS NULL OR o.payment_method::text = p_payment_method);
+
+  -- 2️⃣ Row data (Detailed List)
+  SELECT COALESCE(jsonb_agg(r), '[]'::jsonb)
+  INTO v_rows
+  FROM (
+    SELECT
+      o.id                                          AS order_id,
+      o.order_number,
+      o.status,
+      o.created_at,
+      -- Customer Details
+      p.full_name                                   AS customer_name,
+      p.email                                       AS customer_email,
+      p.membership_id,
+      -- Location & Agent Details
+      pl.name                                       AS location_name,
+      ag.full_name                                  AS processed_by_agent, -- 🆕 Added for tracking
+      -- Financials
+      o.payment_method,
+      o.subtotal_amount,
+      o.tax_amount,
+      o.total_amount,
+      o.total_points_redeemed,
+      -- Meta
+      o.cancelled_by,
+      o.rejected_reason
+    FROM orders o
+    JOIN profiles p        ON p.id  = o.user_id
+    JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+    LEFT JOIN profiles ag  ON ag.id = o.processed_by_agent_id -- 🆕 Join for Agent Name
+    WHERE (p_date_from     IS NULL OR o.created_at::date >= p_date_from)
+      AND (p_date_to       IS NULL OR o.created_at::date <= p_date_to)
+      AND (p_location_id   IS NULL OR o.pickup_location_id = p_location_id)
+      AND (p_status        IS NULL OR o.status::text = p_status)
+      AND (p_payment_method IS NULL OR o.payment_method::text = p_payment_method)
+    ORDER BY o.created_at DESC
+    LIMIT p_page_size OFFSET v_offset
+  ) r;
+
+  -- 3️⃣ Summary totals (Global for the filtered set)
+  SELECT jsonb_build_object(
+    'total_orders',          COUNT(*),
+    'completed_count',       COUNT(*) FILTER (WHERE o.status = 'completed'),
+    'revenue_total',         COALESCE(SUM(o.total_amount) FILTER (WHERE o.status = 'completed'), 0),
+    'tax_total',             COALESCE(SUM(o.tax_amount)   FILTER (WHERE o.status = 'completed'), 0),
+    'points_redeemed_total', COALESCE(SUM(o.total_points_redeemed), 0)
+  )
+  INTO v_summary
+  FROM orders o
+  WHERE (p_date_from     IS NULL OR o.created_at::date >= p_date_from)
+    AND (p_date_to       IS NULL OR o.created_at::date <= p_date_to)
+    AND (p_location_id   IS NULL OR o.pickup_location_id = p_location_id)
+    AND (p_status        IS NULL OR o.status::text = p_status)
+    AND (p_payment_method IS NULL OR o.payment_method::text = p_payment_method);
+
+  -- 4️⃣ Return combined result
+  RETURN jsonb_build_object(
+    'data',        v_rows,
+    'summary',     v_summary,
+    'pagination',  jsonb_build_object(
+      'total_records', v_total,
+      'current_page',  p_page,
+      'total_pages',   CEIL(v_total::numeric / p_page_size)
+    )
+  );
 END;
 $$;
 
 
-ALTER FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_today_notifications"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_user_id uuid := auth.uid();
+  result jsonb;
+BEGIN
+  /* 1️⃣ Security: Ensure user is authenticated and not blocked */
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+  
+  PERFORM assert_not_blocked();
+
+  /* 2️⃣ Fetch notifications created TODAY for this user */
+  SELECT COALESCE(
+    jsonb_agg(x), 
+    '[]'::jsonb
+  )
+  INTO result
+  FROM (
+    SELECT 
+      id,
+      event,
+      message,
+      order_id,
+      prepay_plan_id,
+      is_read,
+      (user_id IS NULL) AS is_global,
+      created_at
+    FROM notifications
+    WHERE
+      (user_id = v_user_id OR user_id IS NULL) 
+      AND is_deleted = false
+      AND created_at::date = CURRENT_DATE  -- Filters for today only
+    ORDER BY created_at DESC               -- Newest first
+  ) x;
+
+  RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_today_notifications"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_user_id uuid := auth.uid();
+  result jsonb;
+BEGIN
+  /* 1️⃣ Security Check */
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  PERFORM assert_not_blocked();
+
+  /* 2️⃣ Fetch Order Detail (Ownership Check included in WHERE) */
+  SELECT jsonb_build_object(
+    'order', jsonb_build_object(
+      'order_id', o.id,
+      'order_number', o.order_number,
+      'status', o.status,
+      'payment_method', o.payment_method,
+      'subtotal_amount', o.subtotal_amount,
+      'tax_amount', o.tax_amount,
+      'service_charge_amount', o.service_charge_amount,
+      'total_amount', o.total_amount,
+      'total_points_redeemed', o.total_points_redeemed,
+      'created_at', o.created_at,
+      'cancelled_at', o.cancelled_at,
+      'cancelled_by', o.cancelled_by,
+      'rejected_reason', o.rejected_reason
+    ),
+
+    'pickup_location', jsonb_build_object(
+      'pickup_location_id', pl.id,
+      'name', pl.name,
+      'address', pl.address
+    ),
+
+    'items', COALESCE((
+      SELECT jsonb_agg(
+        jsonb_build_object(
+          'order_item_id', oi.id,
+          'product_id', pr.id,
+          'product_name_en', pr.name_en,
+          'image_url', pr.image_url,
+          'quantity', oi.quantity,
+          'price_at_purchase', oi.price_at_purchase,
+          'removed_by_agent', oi.removed_by_agent,
+          'removal_reason', oi.removal_reason,
+          -- 🆕 Suggested Product Logic (For Customer Review)
+          'suggested_product', CASE 
+            WHEN oar.id IS NOT NULL THEN jsonb_build_object(
+              'request_id', oar.id,
+              'product_id', spr.id,
+              'name_en', spr.name_en,
+              'image_url', spr.image_url,
+              'price',spr.price,
+              'quantity', oar.suggested_quantity,
+              'status', oar.status,
+              'note', oar.note
+            )
+            ELSE NULL 
+          END
+        )
+        ORDER BY oi.created_at
+      )
+      FROM order_items oi
+      JOIN products pr ON pr.id = oi.product_id
+      LEFT JOIN order_alternative_requests oar ON oar.order_item_id = oi.id
+      LEFT JOIN products spr ON spr.id = oar.suggested_product_id
+      WHERE oi.order_id = o.id
+    ), '[]'::jsonb)
+
+  )
+  INTO result
+  FROM orders o
+  JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+  WHERE o.id = p_order_id 
+    AND o.user_id = v_user_id; -- 👈 Critical ownership check
+
+  /* 3️⃣ Validation */
+  IF result IS NULL THEN
+    RAISE EXCEPTION 'Order not found or unauthorized access';
+  END IF;
+
+  RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_user_orders"("p_status" "public"."order_status" DEFAULT NULL::"public"."order_status") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_user_id uuid := auth.uid();
+  result jsonb;
+BEGIN
+  /* 1️⃣ Security Check */
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  PERFORM assert_not_blocked();
+
+  /* 2️⃣ Fetch user-specific orders */
+  SELECT COALESCE(jsonb_agg(row_to_json(x)), '[]'::jsonb)
+  INTO result
+  FROM (
+    SELECT
+      o.id                AS order_id,
+      o.order_number,
+      o.status,
+      o.payment_method,
+      o.subtotal_amount,
+      o.tax_amount,
+      o.total_amount,
+      o.total_points_redeemed,
+      o.created_at,
+
+      /* Item Count (Active items only) */
+      (
+        SELECT COUNT(*)
+        FROM order_items oi
+        WHERE oi.order_id = o.id
+          AND oi.removed_by_agent = false
+      ) AS item_count,
+
+      /* 🆕 Action Required Logic (Suggestions to review) */
+      EXISTS (
+        SELECT 1 
+        FROM order_alternative_requests oar 
+        WHERE oar.order_id = o.id 
+          AND oar.status = 'pending'
+      ) AS has_pending_suggestions,
+
+     (
+        SELECT COUNT(id) 
+        FROM order_alternative_requests oar 
+        WHERE oar.order_id = o.id
+          AND oar.status = 'pending'
+      ) AS pending_suggestions_count,
+
+      -- Pickup location details (So user knows where to go)
+      pl.id               AS pickup_location_id,
+      pl.name             AS pickup_location_name,
+      pl.address          AS pickup_location_address
+
+    FROM orders o
+    JOIN pickup_locations pl ON pl.id = o.pickup_location_id
+
+    WHERE o.user_id = v_user_id -- 👈 Strictly filter by authenticated user
+      AND (p_status IS NULL OR o.status = p_status)
+
+    ORDER BY o.created_at DESC
+  ) x;
+
+  RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_user_orders"("p_status" "public"."order_status") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_user_points_summary"() RETURNS json
@@ -1720,6 +2512,41 @@ $$;
 ALTER FUNCTION "public"."is_blocked"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+BEGIN
+  /* 1️⃣ Security: Ensure user is authenticated */
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  PERFORM assert_not_blocked();
+
+  /* 2️⃣ Update ONLY if the notification belongs to this user */
+  -- This condition (user_id = v_user_id) inherently prevents 
+  -- updating global notifications where user_id is NULL.
+  UPDATE notifications
+  SET 
+    is_read = true,
+    updated_at = now()
+  WHERE id = p_notification_id 
+    AND user_id = v_user_id;
+
+  /* 3️⃣ Optional: Check if the update actually happened */
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Notification not found or is a global announcement that cannot be marked as read by individuals.';
+  END IF;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."order_points_trigger"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     AS $$
@@ -1749,8 +2576,7 @@ ALTER FUNCTION "public"."order_points_trigger"() OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."orders_notification_trigger"() RETURNS "trigger"
     LANGUAGE "plpgsql"
-    AS $$
-BEGIN
+    AS $$BEGIN
 
   -- Order confirmed → customer
   IF TG_OP = 'UPDATE'
@@ -1780,9 +2606,23 @@ BEGIN
     );
   END IF;
 
+  -- 3️⃣ Order rejected → customer (New Logic)
+  IF TG_OP = 'UPDATE'
+     AND NEW.status = 'rejected'
+     AND OLD.status IS DISTINCT FROM NEW.status THEN
+
+    PERFORM create_notification(
+      NEW.user_id,
+      'order_rejected',
+      -- We check if there's a rejection reason, otherwise use a default message
+      COALESCE('Your order was rejected: ' || NEW.rejection_reason, 'Your order has been rejected by the agent.'),
+      NEW.id,
+      NULL
+    );
+  END IF;
+
   RETURN NEW;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."orders_notification_trigger"() OWNER TO "postgres";
@@ -2736,7 +3576,8 @@ CREATE TABLE IF NOT EXISTS "public"."notifications" (
     "is_read" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
     "updated_at" timestamp with time zone DEFAULT "now"(),
-    "is_deleted" boolean DEFAULT false
+    "is_deleted" boolean DEFAULT false NOT NULL,
+    "image" text
 );
 
 
@@ -2794,7 +3635,8 @@ CREATE TABLE IF NOT EXISTS "public"."orders" (
     "cancelled_at" timestamp with time zone,
     "cancelled_by" "public"."user_role",
     "rejected_reason" "text",
-    "updated_at" timestamp with time zone DEFAULT "now"()
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "processed_by_agent_id" "uuid"
 );
 
 ALTER TABLE ONLY "public"."orders" REPLICA IDENTITY FULL;
@@ -2808,7 +3650,6 @@ CREATE TABLE IF NOT EXISTS "public"."pickup_locations" (
     "name" "text" NOT NULL,
     "address" "text" NOT NULL,
     "is_deleted" boolean DEFAULT false,
-    "agent_user_id" "uuid",
     "created_at" timestamp with time zone DEFAULT "now"(),
     "is_active" boolean DEFAULT true NOT NULL,
     "registration_fee" numeric(10,2) DEFAULT 50
@@ -3255,6 +4096,10 @@ CREATE INDEX "idx_orders_location" ON "public"."orders" USING "btree" ("pickup_l
 
 
 
+CREATE INDEX "idx_orders_processed_by_agent" ON "public"."orders" USING "btree" ("processed_by_agent_id");
+
+
+
 CREATE INDEX "idx_orders_user" ON "public"."orders" USING "btree" ("user_id");
 
 
@@ -3303,6 +4148,10 @@ CREATE OR REPLACE VIEW "public"."order_details_view" WITH ("security_invoker"='o
 
 
 CREATE OR REPLACE TRIGGER "before_insert_orders" BEFORE INSERT ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."set_order_number"();
+
+
+
+CREATE OR REPLACE TRIGGER "send-onesignal-notification" AFTER INSERT ON "public"."notifications" FOR EACH ROW EXECUTE FUNCTION "supabase_functions"."http_request"('https://zudduouleeuqsoawbzmv.supabase.co/functions/v1/notify-user', 'POST', '{"Content-type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp1ZGR1b3VsZWV1cXNvYXdiem12Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NTk5MDQ4MywiZXhwIjoyMDgxNTY2NDgzfQ.wVMs3QNTQ9OE-A7pxaz4lVm1_NgEANgYrH7Qw-tWYRg"}', '{}', '5000');
 
 
 
@@ -3417,12 +4266,12 @@ ALTER TABLE ONLY "public"."orders"
 
 
 ALTER TABLE ONLY "public"."orders"
+    ADD CONSTRAINT "orders_processed_by_agent_id_fkey" FOREIGN KEY ("processed_by_agent_id") REFERENCES "public"."profiles"("id");
+
+
+
+ALTER TABLE ONLY "public"."orders"
     ADD CONSTRAINT "orders_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;
-
-
-
-ALTER TABLE ONLY "public"."pickup_locations"
-    ADD CONSTRAINT "pickup_locations_agent_user_id_fkey1" FOREIGN KEY ("agent_user_id") REFERENCES "public"."profiles"("id");
 
 
 
@@ -4116,6 +4965,12 @@ GRANT ALL ON FUNCTION "public"."get_admin_dashboard_insights"() TO "service_role
 
 
 
+GRANT ALL ON FUNCTION "public"."get_agent_available_products"("p_search" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_agent_available_products"("p_search" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_agent_available_products"("p_search" "text") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "service_role";
@@ -4128,9 +4983,9 @@ GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_sta
 
 
 
-GRANT ALL ON FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "anon";
-GRANT ALL ON FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_agent_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "service_role";
+GRANT ALL ON FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) TO "anon";
+GRANT ALL ON FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) TO "service_role";
 
 
 
@@ -4146,15 +5001,27 @@ GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search
 
 
 
+GRANT ALL ON FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_membership_type" "text", "p_membership_status" "text", "p_page" integer, "p_page_size" integer) TO "anon";
+GRANT ALL ON FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_membership_type" "text", "p_membership_status" "text", "p_page" integer, "p_page_size" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_membership_type" "text", "p_membership_status" "text", "p_page" integer, "p_page_size" integer) TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) TO "anon";
+GRANT ALL ON FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "anon";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "anon";
-GRANT ALL ON FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_product_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone) TO "service_role";
+GRANT ALL ON FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) TO "anon";
+GRANT ALL ON FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) TO "service_role";
 
 
 
@@ -4176,9 +5043,27 @@ GRANT ALL ON FUNCTION "public"."get_profile"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text") TO "anon";
-GRANT ALL ON FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_sales_report"("p_start_date" timestamp with time zone, "p_end_date" timestamp with time zone, "p_interval" "text") TO "service_role";
+GRANT ALL ON FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) TO "anon";
+GRANT ALL ON FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_today_notifications"() TO "anon";
+GRANT ALL ON FUNCTION "public"."get_today_notifications"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_today_notifications"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_user_orders"("p_status" "public"."order_status") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_user_orders"("p_status" "public"."order_status") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_user_orders"("p_status" "public"."order_status") TO "service_role";
 
 
 
@@ -4216,6 +5101,12 @@ GRANT ALL ON FUNCTION "public"."is_admin"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."is_blocked"() TO "anon";
 GRANT ALL ON FUNCTION "public"."is_blocked"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."is_blocked"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") TO "service_role";
 
 
 
