@@ -1,8 +1,9 @@
 // features/agent/AgentColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Edit, Ban, UserCheck } from "lucide-react";
+import { Edit, Ban, UserCheck, Key } from "lucide-react";
 import { AgentForm } from "./AgentForm";
+import { ResetAgentPasswordForm } from "./ResetAgentPasswordForm";
 import { useBlockUnblockUser } from "@/features/auth/useBlockUnblockUser";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useState } from "react";
@@ -32,10 +33,15 @@ function AgentActions({ agent }: { agent: Agent }) {
     <>
       <div className="flex items-center space-x-2">
         <AgentForm id={agent.id}>
-          <Button variant="ghost" size="sm">
+          <Button variant="ghost" size="sm" title="Edit Agent">
             <Edit className="h-4 w-4" />
           </Button>
         </AgentForm>
+        <ResetAgentPasswordForm agentId={agent.id} agentName={agent.full_name || undefined}>
+          <Button variant="ghost" size="sm" title="Reset Password">
+            <Key className="h-4 w-4" />
+          </Button>
+        </ResetAgentPasswordForm>
         <Button 
           variant="outline" 
           size="sm"

@@ -360,6 +360,7 @@ export type Database = {
           is_deleted: boolean | null
           updated_at: string | null
           user_id: string | null
+          image: string | null
         }
         Insert: {
           created_at?: string | null
@@ -372,6 +373,7 @@ export type Database = {
           is_deleted?: boolean | null
           updated_at?: string | null
           user_id?: string | null
+          image?: string | null
         }
         Update: {
           created_at?: string | null
@@ -384,6 +386,7 @@ export type Database = {
           is_deleted?: boolean | null
           updated_at?: string | null
           user_id?: string | null
+          image?: string | null
         }
         Relationships: [
           {

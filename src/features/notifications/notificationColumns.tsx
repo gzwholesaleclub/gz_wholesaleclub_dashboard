@@ -61,6 +61,21 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
     },
   },
   {
+    accessorKey: "image",
+    header: "Image",
+    cell: ({ row }) => {
+      const image = row.original.image;
+      if (!image) return <span className="text-gray-400">No Image</span>;
+      return (
+        <img
+          src={image}
+          alt="Notification"
+          className="w-8 h-8 rounded object-cover border border-gray-100"
+        />
+      );
+    },
+  },
+  {
     accessorKey: "message",
     header: "Message",
     cell: ({ row }) => {
