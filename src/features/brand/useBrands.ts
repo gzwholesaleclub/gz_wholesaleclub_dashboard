@@ -74,7 +74,7 @@ export function useBrand(id?: string | number, options?: object) {
 
 export function useAllBrands() {
   return useQuery({
-    queryKey: ["brands-all"],
+    queryKey: ["all-brands"],
     queryFn: async (): Promise<Brand[]> => {
       const { data, error } = await supabase
         .from("brands")
@@ -104,7 +104,7 @@ export function useCreateBrand() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["brands"] });
-      queryClient.invalidateQueries({ queryKey: ["brands-all"] });
+      queryClient.invalidateQueries({ queryKey: ["all-brands"] });
     },
   });
 }
@@ -133,6 +133,7 @@ export function useUpdateBrand() {
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ["brands"] });
       queryClient.invalidateQueries({ queryKey: ["brand", id] });
+      queryClient.invalidateQueries({ queryKey: ["all-brands"] });
     },
   });
 }
@@ -152,7 +153,7 @@ export function useDeleteBrand() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["brands"] });
-      queryClient.invalidateQueries({ queryKey: ["brands-all"] });
+      queryClient.invalidateQueries({ queryKey: ["all-brands"] });
     },
   });
 }

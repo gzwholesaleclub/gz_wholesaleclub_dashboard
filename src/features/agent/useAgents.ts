@@ -122,6 +122,7 @@ export function useUpdateAgent() {
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ["agents"] });
       queryClient.invalidateQueries({ queryKey: ["agent", id] });
+      queryClient.invalidateQueries({ queryKey: ["all-agents"] });
     },
   });
 }

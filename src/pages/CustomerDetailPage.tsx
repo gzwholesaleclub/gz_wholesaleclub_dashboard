@@ -36,7 +36,7 @@ const CustomerDetailPage = () => {
   const { data: referralsData, isLoading: referralsLoading } = useReferrals(id);
   const { data: ordersData, isLoading: ordersLoading } = useOrders(id);
   const { data: pointTransactionsData, isLoading: pointTransactionsLoading } =
-    usePointTransactions();
+    usePointTransactions(id);
   const blockUnblockUser = useBlockUnblockUser();
   const [showBlockDialog, setShowBlockDialog] = useState(false);
 

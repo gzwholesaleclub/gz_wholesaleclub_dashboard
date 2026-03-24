@@ -151,6 +151,7 @@ export function useCreateProduct() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["all-products"] });
     },
   });
 }
@@ -182,6 +183,7 @@ export function useUpdateProduct() {
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
       queryClient.invalidateQueries({ queryKey: ["product", id] });
+      queryClient.invalidateQueries({ queryKey: ["all-products"] });
     },
   });
 }
@@ -214,6 +216,7 @@ export function useUpsertProductWithInventory() {
     },
     onSuccess: (id) => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["all-products"] });
       if (id) {
         queryClient.invalidateQueries({ queryKey: ["product", id] });
         queryClient.invalidateQueries({ queryKey: ["product-with-inventory", id] });
@@ -240,6 +243,7 @@ export function useDeleteProduct() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["products"] });
+      queryClient.invalidateQueries({ queryKey: ["all-products"] });
     },
   });
 }

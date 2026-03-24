@@ -111,6 +111,7 @@ export function useCreatePickupLocation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pickup_locations"] });
+      queryClient.invalidateQueries({ queryKey: ["all-pickup-locations"] });
     },
   });
 }
@@ -143,6 +144,7 @@ export function useUpdatePickupLocation() {
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ["pickup_locations"] });
       queryClient.invalidateQueries({ queryKey: ["pickup_location", id] });
+      queryClient.invalidateQueries({ queryKey: ["all-pickup-locations"] });
     },
   });
 }
@@ -167,6 +169,7 @@ export function useDeletePickupLocation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pickup_locations"] });
+      queryClient.invalidateQueries({ queryKey: ["all-pickup-locations"] });
     },
   });
 }

@@ -4,12 +4,12 @@ import { TaxPagination } from "@/features/tax/TaxPagination";
 import { PAGE_SIZE } from "../utils/constants";
 import { TaxTableToolbar } from "@/features/tax/TaxTableToolbar";
 import { TaxColumns } from "@/features/tax/TaxColumns";
-import { useAllTaxes } from "@/features/tax/useTaxes";
+import { useTaxes } from "@/features/tax/useTaxes";
 import { TaxForm } from "@/features/tax/TaxForm";
 import { Button } from "@/components/ui/button";
 
 const TaxesPage = () => {
-  const { data, isPending, refetch } = useAllTaxes();
+  const { data, isPending, refetch } = useTaxes();
 
   return (
     <>

@@ -22,7 +22,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useProductWithInventory, useUpsertProductWithInventory } from "./useProducts";
 import { useAllCategories } from "../category/useCategories";
 import { useAllBrands } from "../brand/useBrands";
-import { useAllTaxes } from "./useTaxes";
+import { useAllTaxes } from "../tax/useTaxes";
 import { useAllPickupLocations } from "../pickup_location/usePickupLocations";
 import { FieldLabel } from "@/components/ui/field";
 import SingleFileUpload from "@/components/SingleFileUpload";
