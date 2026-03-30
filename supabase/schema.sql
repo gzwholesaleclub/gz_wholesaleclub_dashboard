@@ -158,7 +158,8 @@ CREATE TYPE "public"."order_status" AS ENUM (
     'confirmed_by_agent',
     'completed',
     'cancelled',
-    'rejected'
+    'rejected',
+    'initiated'
 );
 
 
@@ -1161,51 +1162,6 @@ BEGIN
   /* ----------------------------------------
      2️⃣ Fetch orders + customer details
   ---------------------------------------- */
-  -- SELECT COALESCE(jsonb_agg(row_to_json(x)), '[]'::jsonb)
-  -- INTO result
-  -- FROM (
-  --   SELECT
-  --     o.id                AS order_id,
-  --     o.order_number,
-  --     o.status,
-  --     o.payment_method,
-  --     o.subtotal_amount,
-  --     o.tax_amount,
-  --     o.service_charge_amount,
-  --     o.total_amount,
-  --     o.total_points_redeemed,
-  --     o.created_at,
-
-  --     /* 🆕 counts */
-  --     (
-  --       SELECT COUNT(*)
-  --       FROM order_items oi
-  --       WHERE oi.order_id = o.id
-  --         AND oi.removed_by_agent = false
-  --     ) AS item_count,
-
-  --     -- customer details
-  --     p.id                AS customer_id,
-  --     p.full_name         AS customer_name,
-  --     p.email             AS customer_email,
-
-  --     -- pickup location
-  --     pl.id               AS pickup_location_id,
-  --     pl.name             AS pickup_location_name,
-  --     pl.address          AS pickup_location_address
-
-  --   FROM orders o
-  --   JOIN profiles p ON p.id = o.user_id
-  --   JOIN pickup_locations pl ON pl.id = o.pickup_location_id
-
-  --   WHERE o.pickup_location_id = v_location_id
-  --     AND (p_status IS NULL OR o.status = p_status)
-
-  --   ORDER BY o.created_at DESC
-  -- ) x;
-  /* ----------------------------------------
-     2️⃣ Fetch orders + customer details
-  ---------------------------------------- */
   SELECT COALESCE(jsonb_agg(row_to_json(x)), '[]'::jsonb)
   INTO result
   FROM (
@@ -1367,10 +1323,15 @@ CREATE OR REPLACE FUNCTION "public"."get_checkout_details"() RETURNS "jsonb"
   v_user_id uuid := auth.uid();
   v_default_location_id uuid;
   v_insufficient_item RECORD;
+  v_available_points integer; 
+  v_subtotal numeric(10,2);
+  v_total_tax numeric(10,2);
+  v_grand_total numeric(10,2);
+  v_points_needed integer;
   result jsonb;
 BEGIN
   /* -----------------------------------------------------------
-     1️⃣ Pre-checks: Auth & Location 🆕
+     1️⃣ Pre-checks: Auth & Location
   ----------------------------------------------------------- */
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'Authentication required';
@@ -1378,8 +1339,9 @@ BEGIN
 
   PERFORM assert_not_blocked();
 
-  -- Resolve the location strictly from the profile
-  SELECT default_pickup_location_id INTO v_default_location_id
+  -- Resolve the location and current points balance strictly from the profile
+  SELECT default_pickup_location_id, total_points 
+  INTO v_default_location_id, v_available_points
   FROM profiles 
   WHERE id = v_user_id;
 
@@ -1390,7 +1352,6 @@ BEGIN
 
   /* -----------------------------------------------------------
      2️⃣ Stock Validation Logic
-     Checks stock at the user's default location
   ----------------------------------------------------------- */
   SELECT 
     p.name_en, 
@@ -1419,11 +1380,33 @@ BEGIN
   END IF;
 
   /* -----------------------------------------------------------
-     3️⃣ Build Final Response
+     3️⃣ Totals Calculation (For Points Logic)
+  ----------------------------------------------------------- */
+  SELECT 
+    COALESCE(SUM(get_product_offer_price(p.id) * ci.quantity), 0),
+    COALESCE(SUM(ROUND((get_product_offer_price(p.id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 0)
+  INTO v_subtotal, v_total_tax
+  FROM cart_items ci
+  JOIN products p ON p.id = ci.product_id
+  LEFT JOIN taxes t ON t.id = p.tax_id
+  WHERE ci.user_id = v_user_id AND p.is_active = true AND p.is_deleted = false;
+
+  v_grand_total := v_subtotal + v_total_tax;
+  v_points_needed := (v_grand_total * 100)::integer;
+
+  /* -----------------------------------------------------------
+     4️⃣ Build Final Response (Return Structure Preserved)
   ----------------------------------------------------------- */
   SELECT jsonb_build_object(
 
-    /* Location Details (From Profile) */
+    /* Current User Balance */
+    'user_available_points', v_available_points,
+    
+    /* Points Needed Logic injected into root as requested earlier */
+    'points_needed_to_pay', v_points_needed,
+    'can_pay_with_points', (v_available_points >= v_points_needed),
+
+    /* Location Details */
     'selected_location', (
       SELECT jsonb_build_object('id', id, 'name', name, 'address', address)
       FROM pickup_locations 
@@ -1454,23 +1437,9 @@ BEGIN
       ) x
     ),
 
-    'sub_total', (
-      SELECT COALESCE(ROUND(SUM(get_product_offer_price(p.id) * ci.quantity), 2), 0)::numeric(10,2)
-      FROM cart_items ci
-      JOIN products p ON p.id = ci.product_id
-      WHERE ci.user_id = v_user_id AND p.is_active = true AND p.is_deleted = false
-    ),
+    'sub_total', v_subtotal,
 
-    'total_tax', (
-      SELECT COALESCE(
-        SUM(ROUND((get_product_offer_price(p.id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 
-        0
-      )::numeric(10,2)
-      FROM cart_items ci
-      JOIN products p ON p.id = ci.product_id
-      LEFT JOIN taxes t ON t.id = p.tax_id
-      WHERE ci.user_id = v_user_id AND p.is_active = true AND p.is_deleted = false
-    ),
+    'total_tax', v_total_tax,
 
     'total_points', (
       SELECT COALESCE(SUM(p.points_earned * ci.quantity), 0)
@@ -1483,9 +1452,7 @@ BEGIN
 
   -- Add the grand total (sub_total + total_tax)
   result := result || jsonb_build_object(
-    'grand_total', (
-      (result->>'sub_total')::numeric + (result->>'total_tax')::numeric
-    )::numeric(10,2)
+    'grand_total', v_grand_total
   );
 
   RETURN result;
@@ -3122,9 +3089,15 @@ CREATE OR REPLACE FUNCTION "public"."place_order"("p_payment_method" "public"."p
     AS $$DECLARE
   v_user_id uuid := auth.uid();
   v_default_location_id uuid;
+  v_user_points integer;
+  v_subtotal numeric(10,2);
+  v_total_tax numeric(10,2);
+  v_grand_total numeric(10,2);
+  v_points_needed integer;
   v_order_id uuid;
   v_order_number text;
   v_insufficient_item RECORD;
+  v_initial_status public.order_status;
   r RECORD;
 BEGIN
   /* ----------------------------------------
@@ -3136,8 +3109,9 @@ BEGIN
 
   PERFORM assert_not_blocked();
 
-  -- Fetch the strict default location from the profile
-  SELECT default_pickup_location_id INTO v_default_location_id
+  -- Fetch the strict default location, points from the profile
+  SELECT default_pickup_location_id, COALESCE(total_points, 0)
+  INTO v_default_location_id, v_user_points
   FROM profiles WHERE id = v_user_id;
 
   IF v_default_location_id IS NULL THEN
@@ -3180,6 +3154,39 @@ BEGIN
   END IF;
 
   /* ----------------------------------------
+     2️⃣ Calculate Totals & Point Requirement 🆕
+  ---------------------------------------- */
+  SELECT 
+    COALESCE(SUM(get_product_offer_price(p.id) * ci.quantity), 0),
+    COALESCE(SUM(ROUND((get_product_offer_price(p.id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 0)
+  INTO v_subtotal, v_total_tax
+  FROM cart_items ci
+  JOIN products p ON p.id = ci.product_id
+  LEFT JOIN taxes t ON t.id = p.tax_id
+  WHERE ci.user_id = v_user_id AND p.is_active = true AND p.is_deleted = false;
+
+  v_grand_total := v_subtotal + v_total_tax;
+  v_points_needed := (v_grand_total * 100)::integer;
+
+  /* ----------------------------------------
+     3️⃣ Points Payment Check 🆕
+  ---------------------------------------- */
+  IF p_payment_method = 'points' THEN
+    IF v_user_points < v_points_needed THEN
+      RAISE EXCEPTION 'INSUFFICIENT_POINTS'
+        USING HINT = 'You need ' || v_points_needed || ' points, but only have ' || v_user_points || '.';
+    END IF;
+  END IF;
+
+/* ----------------------------------------
+     2️⃣ Determine Initial Status 🆕
+  ---------------------------------------- */
+  v_initial_status := CASE 
+    WHEN p_payment_method = 'card' THEN 'initiated'::public.order_status
+    ELSE 'pending'::public.order_status
+  END;
+
+  /* ----------------------------------------
      3️⃣ Create order record
   ---------------------------------------- */
   INSERT INTO orders (
@@ -3192,7 +3199,7 @@ BEGIN
     v_user_id,
     v_default_location_id,
     p_payment_method,
-    'pending'
+    v_initial_status
   )
   RETURNING id, order_number
   INTO v_order_id, v_order_number;
@@ -3249,7 +3256,7 @@ BEGIN
     'message', 'Order placed successfully',
     'order_id', v_order_id,
     'order_number', v_order_number,
-    'status', 'pending'
+    'status', v_initial_status
   );
 END;$$;
 
@@ -3391,38 +3398,55 @@ ALTER FUNCTION "public"."promote_user_to_agent"("p_user_id" "uuid", "p_location_
 CREATE OR REPLACE FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$DECLARE
+    AS $$
+DECLARE
   v_subtotal numeric(10,2);
   v_total_tax numeric(10,2);
+  v_total_amount numeric(10,2);
+  v_amount_paid_online numeric(10,2);
+  v_payment_status public.payment_status;
 BEGIN
   /* -----------------------------------------------------------
      1️⃣ Sum up the pre-calculated values from order_items
   ----------------------------------------------------------- */
   SELECT 
     COALESCE(SUM(oi.price_at_purchase * oi.quantity), 0),
-    COALESCE(SUM(oi.tax_amount), 0) -- Simple sum of the snapshot
+    COALESCE(SUM(oi.tax_amount), 0)
   INTO v_subtotal, v_total_tax
   FROM order_items oi
   WHERE oi.order_id = p_order_id
     AND oi.removed_by_agent = false;
 
+  v_total_amount := v_subtotal + v_total_tax;
+
   /* -----------------------------------------------------------
-     2️⃣ Update the Order Table
+     2️⃣ Fetch Online Payment Data
+  ----------------------------------------------------------- */
+  SELECT 
+    COALESCE(amount_paid_online, 0), 
+    online_payment_status
+  INTO v_amount_paid_online, v_payment_status
+  FROM orders
+  WHERE id = p_order_id;
+
+  /* -----------------------------------------------------------
+     3️⃣ Update the Order Table
+     Logic: If online payment was successful, calculate the 
+     remaining balance for the customer to pay in cash.
   ----------------------------------------------------------- */
   UPDATE orders
   SET
     subtotal_amount = v_subtotal,
     tax_amount = v_total_tax,
-    service_charge_amount = 0,
-    total_amount = v_subtotal + v_total_tax
+    service_charge_amount = 0, -- Maintain existing logic
+    total_amount = v_total_amount,
+    cash_balance_due = CASE 
+      WHEN v_payment_status = 'success' THEN v_total_amount - v_amount_paid_online
+      ELSE 0 -- Or keep existing balance if payment hasn't succeeded
+    END,
+    updated_at = now()
   WHERE id = p_order_id;
-END;
-
-
-
-
-    
-    
+END;$$;
 
 
 ALTER FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") OWNER TO "postgres";
