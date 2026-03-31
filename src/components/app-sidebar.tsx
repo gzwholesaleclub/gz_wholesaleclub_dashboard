@@ -11,6 +11,8 @@ import {
   IconShoppingCart,
   IconBell,
   IconUserPlus,
+  IconCreditCard,
+  IconDatabase,
 } from "@tabler/icons-react"
 
 import { NavMain } from "@/components/nav-main"
@@ -138,16 +140,21 @@ const data = {
           url: "/dashboard/taxes",
           icon: IconReceipt,
         },
-        // {
-        //   title: "Tax & Service Charge",
-        //   url: "/dashboard/charges-config",
-        //   icon: IconSettings,
-        // },
-        // {
-        //   title: "Prepay Plans",
-        //   url: "/dashboard/prepay-plans",
-        //   icon: IconCoins,
-        // },
+        {
+          title: "Stripe Transactions",
+          url: "/dashboard/stripe-payments",
+          icon: IconCreditCard,
+        },
+      ],
+    },
+    {
+      heading: "TECHNICAL",
+      items: [
+        {
+          title: "Webhook Logs",
+          url: "/dashboard/webhook-logs",
+          icon: IconDatabase,
+        },
       ],
     },
   ]

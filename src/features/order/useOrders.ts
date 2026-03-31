@@ -17,6 +17,8 @@ type Order = Tables<"orders">;
 type OrderUpdate = TablesUpdate<"orders">;
 type OrderDetailView = Database["public"]["Views"]["order_details_view"]["Row"];
 
+export type StripePayment = Tables<"stripe_payments">;
+
 /* ------------------------------------------------- */
 /* 🟨 FETCH ORDER LIST (PAGINATION + SEARCH)      */
 /* ------------------------------------------------- */
@@ -103,6 +105,25 @@ export function useOrder(id?: string | number, options?: object) {
     },
     enabled: !!id,
     ...options,
+  });
+}
+
+export function useOrderStripePayment(orderId?: string) {
+  return useQuery({
+    queryKey: ["order_stripe_payment", orderId],
+    queryFn: async (): Promise<StripePayment | null> => {
+      if (!orderId) return null;
+
+      const { data, error } = await supabase
+        .from("stripe_payments")
+        .select("*")
+        .eq("order_id", orderId)
+        .maybeSingle();
+
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!orderId,
   });
 }
 

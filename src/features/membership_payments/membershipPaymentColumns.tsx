@@ -1,13 +1,9 @@
 import { type ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
-import type { Tables } from "../../types/supabase";
+import { type MembershipPayment } from "./useMembershipPayments";
 import { formatDateLong } from "@/utils/date";
 import { Check, X } from "lucide-react";
 import { formatUSD } from "@/utils/currency";
-
-type MembershipPayment = Tables<"membership_payments"> & {
-  profiles?: { full_name: string | null } | null;
-};
 
 const getPaymentStatusBadge = (status: string) => {
   switch (status) {
@@ -40,6 +36,29 @@ export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
       const fullName = row.original.profiles?.full_name;
       return fullName || "-";
     },
+  },
+  {
+    id: "stripe_status",
+    header: "Stripe Status",
+    cell: ({ row }) => {
+      const stripePayment = row.original.stripe_payments?.[0];
+      if (!stripePayment) return "-";
+      
+      const status = stripePayment.status;
+      return (
+        <Badge className={
+          status === 'success' ? 'bg-green-100 text-green-800' :
+          status === 'failed' ? 'bg-red-100 text-red-800' :
+          status === 'processing' ? 'bg-yellow-100 text-yellow-800' :
+          status === 'requires_action' ? 'bg-orange-100 text-orange-800' :
+          status === 'refunded' ? 'bg-purple-100 text-purple-800' :
+          status === 'canceled' ? 'bg-gray-100 text-gray-800' :
+          'bg-blue-100 text-blue-800'
+        }>
+          {(status || 'unknown').toUpperCase().replace('_', ' ')}
+        </Badge>
+      );
+    }
   },
   {
     accessorKey: "amount",

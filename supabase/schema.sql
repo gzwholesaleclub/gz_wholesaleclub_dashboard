@@ -5071,6 +5071,10 @@ CREATE POLICY "Admins can read all stripe payments" ON "public"."stripe_payments
 
 
 
+CREATE POLICY "Admins can read all webhook logs" ON "public"."webhook_logs" FOR SELECT USING ("public"."is_admin"());
+
+
+
 CREATE POLICY "Admins can update banner products" ON "public"."banner_products" FOR UPDATE USING ("public"."is_admin"());
 
 
