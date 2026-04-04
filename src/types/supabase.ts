@@ -58,6 +58,7 @@ export type Database = {
           is_active: boolean
           is_deleted: boolean
           title: string
+          title_fr: string | null
           updated_at: string | null
         }
         Insert: {
@@ -67,6 +68,7 @@ export type Database = {
           is_active?: boolean
           is_deleted?: boolean
           title: string
+          title_fr?: string | null
           updated_at?: string | null
         }
         Update: {
@@ -76,6 +78,7 @@ export type Database = {
           is_active?: boolean
           is_deleted?: boolean
           title?: string
+          title_fr?: string | null
           updated_at?: string | null
         }
         Relationships: []
@@ -254,11 +257,12 @@ export type Database = {
           amount: number
           auto_renew: boolean | null
           created_at: string | null
-          currency: string | null
           id: string
-          payment_provider: string | null
+          is_renewal: boolean | null
+          membership_from: string | null
+          membership_to: string | null
+          payment_id: string | null
           pickup_location_id: string | null
-          provider_payment_id: string | null
           status: Database["public"]["Enums"]["payment_status"] | null
           updated_at: string | null
           user_id: string | null
@@ -267,11 +271,12 @@ export type Database = {
           amount?: number
           auto_renew?: boolean | null
           created_at?: string | null
-          currency?: string | null
           id?: string
-          payment_provider?: string | null
+          is_renewal?: boolean | null
+          membership_from?: string | null
+          membership_to?: string | null
+          payment_id?: string | null
           pickup_location_id?: string | null
-          provider_payment_id?: string | null
           status?: Database["public"]["Enums"]["payment_status"] | null
           updated_at?: string | null
           user_id?: string | null
@@ -280,16 +285,24 @@ export type Database = {
           amount?: number
           auto_renew?: boolean | null
           created_at?: string | null
-          currency?: string | null
           id?: string
-          payment_provider?: string | null
+          is_renewal?: boolean | null
+          membership_from?: string | null
+          membership_to?: string | null
+          payment_id?: string | null
           pickup_location_id?: string | null
-          provider_payment_id?: string | null
           status?: Database["public"]["Enums"]["payment_status"] | null
           updated_at?: string | null
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "membership_payments_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "stripe_payments"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "membership_payments_pickup_location_id_fkey"
             columns: ["pickup_location_id"]
@@ -328,21 +341,21 @@ export type Database = {
           {
             foreignKeyName: "membership_payments_user_id_fkey"
             columns: ["user_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "order_details"
             referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "membership_payments_user_id_fkey"
             columns: ["user_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "order_details_view"
             referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "membership_payments_user_id_fkey"
             columns: ["user_id"]
-            isOneToOne: false
+            isOneToOne: true
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
@@ -353,40 +366,43 @@ export type Database = {
           created_at: string | null
           event: Database["public"]["Enums"]["notification_event"]
           id: string
+          image: string | null
+          is_deleted: boolean
           is_read: boolean | null
           message: string
+          message_fr: string | null
           order_id: string | null
           prepay_plan_id: string | null
-          is_deleted: boolean | null
           updated_at: string | null
           user_id: string | null
-          image: string | null
         }
         Insert: {
           created_at?: string | null
           event: Database["public"]["Enums"]["notification_event"]
           id?: string
+          image?: string | null
+          is_deleted?: boolean
           is_read?: boolean | null
           message: string
+          message_fr?: string | null
           order_id?: string | null
           prepay_plan_id?: string | null
-          is_deleted?: boolean | null
           updated_at?: string | null
           user_id?: string | null
-          image?: string | null
         }
         Update: {
           created_at?: string | null
           event?: Database["public"]["Enums"]["notification_event"]
           id?: string
+          image?: string | null
+          is_deleted?: boolean
           is_read?: boolean | null
           message?: string
+          message_fr?: string | null
           order_id?: string | null
           prepay_plan_id?: string | null
-          is_deleted?: boolean | null
           updated_at?: string | null
           user_id?: string | null
-          image?: string | null
         }
         Relationships: [
           {
@@ -615,11 +631,17 @@ export type Database = {
       }
       orders: {
         Row: {
+          amount_paid_online: number | null
           cancelled_at: string | null
           cancelled_by: Database["public"]["Enums"]["user_role"] | null
+          cash_balance_due: number | null
           created_at: string | null
           id: string
+          online_payment_status:
+            | Database["public"]["Enums"]["payment_status"]
+            | null
           order_number: string
+          payment_id: string | null
           payment_method: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id: string | null
           processed_by_agent_id: string | null
@@ -634,11 +656,17 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          amount_paid_online?: number | null
           cancelled_at?: string | null
           cancelled_by?: Database["public"]["Enums"]["user_role"] | null
+          cash_balance_due?: number | null
           created_at?: string | null
           id?: string
+          online_payment_status?:
+            | Database["public"]["Enums"]["payment_status"]
+            | null
           order_number: string
+          payment_id?: string | null
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id?: string | null
           processed_by_agent_id?: string | null
@@ -653,11 +681,17 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          amount_paid_online?: number | null
           cancelled_at?: string | null
           cancelled_by?: Database["public"]["Enums"]["user_role"] | null
+          cash_balance_due?: number | null
           created_at?: string | null
           id?: string
+          online_payment_status?:
+            | Database["public"]["Enums"]["payment_status"]
+            | null
           order_number?: string
+          payment_id?: string | null
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
           pickup_location_id?: string | null
           processed_by_agent_id?: string | null
@@ -672,6 +706,13 @@ export type Database = {
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "orders_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "stripe_payments"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "orders_pickup_location_id_fkey"
             columns: ["pickup_location_id"]
@@ -759,6 +800,8 @@ export type Database = {
           is_active: boolean
           is_deleted: boolean | null
           name: string
+          name_fr: string | null
+          address_fr: string | null
           registration_fee: number | null
         }
         Insert: {
@@ -768,6 +811,8 @@ export type Database = {
           is_active?: boolean
           is_deleted?: boolean | null
           name: string
+          name_fr?: string | null
+          address_fr?: string | null
           registration_fee?: number | null
         }
         Update: {
@@ -777,6 +822,8 @@ export type Database = {
           is_active?: boolean
           is_deleted?: boolean | null
           name?: string
+          name_fr?: string | null
+          address_fr?: string | null
           registration_fee?: number | null
         }
         Relationships: []
@@ -1228,6 +1275,7 @@ export type Database = {
           referral_code: string | null
           role: Database["public"]["Enums"]["user_role"] | null
           state: string | null
+          stripe_customer_id: string | null
           total_points: number | null
           updated_at: string | null
         }
@@ -1262,6 +1310,7 @@ export type Database = {
           referral_code?: string | null
           role?: Database["public"]["Enums"]["user_role"] | null
           state?: string | null
+          stripe_customer_id?: string | null
           total_points?: number | null
           updated_at?: string | null
         }
@@ -1296,6 +1345,7 @@ export type Database = {
           referral_code?: string | null
           role?: Database["public"]["Enums"]["user_role"] | null
           state?: string | null
+          stripe_customer_id?: string | null
           total_points?: number | null
           updated_at?: string | null
         }
@@ -1445,6 +1495,101 @@ export type Database = {
           },
         ]
       }
+      stripe_payments: {
+        Row: {
+          amount: number
+          created_at: string | null
+          currency: string | null
+          id: string
+          membership_payments_id: string | null
+          metadata: Json | null
+          order_id: string | null
+          payment_type: string
+          status: Database["public"]["Enums"]["stripe_payment_status"]
+          stripe_payment_intent_id: string | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          amount: number
+          created_at?: string | null
+          currency?: string | null
+          id?: string
+          membership_payments_id?: string | null
+          metadata?: Json | null
+          order_id?: string | null
+          payment_type: string
+          status?: Database["public"]["Enums"]["stripe_payment_status"]
+          stripe_payment_intent_id?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string | null
+          currency?: string | null
+          id?: string
+          membership_payments_id?: string | null
+          metadata?: Json | null
+          order_id?: string | null
+          payment_type?: string
+          status?: Database["public"]["Enums"]["stripe_payment_status"]
+          stripe_payment_intent_id?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stripe_payments_membership_payments_id_fkey"
+            columns: ["membership_payments_id"]
+            isOneToOne: false
+            referencedRelation: "membership_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stripe_payments_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["order_id"]
+          },
+          {
+            foreignKeyName: "stripe_payments_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["order_id"]
+          },
+          {
+            foreignKeyName: "stripe_payments_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stripe_payments_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "stripe_payments_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "stripe_payments_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       taxes: {
         Row: {
           created_at: string | null
@@ -1466,6 +1611,42 @@ export type Database = {
           is_active?: boolean | null
           name?: string
           percentage?: number
+        }
+        Relationships: []
+      }
+      webhook_logs: {
+        Row: {
+          created_at: string | null
+          error_message: string | null
+          event_type: string
+          id: string
+          payload: Json
+          status: string | null
+          stripe_event_id: string
+          stripe_request_id: string | null
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          error_message?: string | null
+          event_type: string
+          id?: string
+          payload: Json
+          status?: string | null
+          stripe_event_id: string
+          stripe_request_id?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          error_message?: string | null
+          event_type?: string
+          id?: string
+          payload?: Json
+          status?: string | null
+          stripe_event_id?: string
+          stripe_request_id?: string | null
+          user_id?: string | null
         }
         Relationships: []
       }
@@ -1557,8 +1738,19 @@ export type Database = {
         }
         Returns: undefined
       }
+      agent_update_payment_method: {
+        Args: {
+          p_new_payment_method: Database["public"]["Enums"]["payment_method"]
+          p_order_id: string
+        }
+        Returns: Json
+      }
       assert_not_blocked: { Args: never; Returns: undefined }
       cancel_order: { Args: { p_order_id: string }; Returns: undefined }
+      complete_order_payment: {
+        Args: { p_order_id: string }
+        Returns: undefined
+      }
       create_notification: {
         Args: {
           p_event: Database["public"]["Enums"]["notification_event"]
@@ -1609,6 +1801,7 @@ export type Database = {
         }
         Returns: Json
       }
+      get_my_cart_with_offers: { Args: never; Returns: Json[] }
       get_points_report: {
         Args: {
           p_date_from?: string
@@ -1705,6 +1898,10 @@ export type Database = {
         Args: { p_action: string; p_request_id: string }
         Returns: undefined
       }
+      restore_failed_order_to_cart: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
       suggest_alternative_product: {
         Args: {
           p_note?: string
@@ -1746,7 +1943,7 @@ export type Database = {
       notification_event:
         | "new_order_for_agent"
         | "order_confirmed"
-        | "pickup_ready"
+        | "alternative_accepted"
         | "order_completed"
         | "points_earned"
         | "weekly_prepay_points"
@@ -1757,12 +1954,17 @@ export type Database = {
         | "order_cancelled"
         | "order_rejected"
         | "admin_announcement"
+        | "referral_joined"
+        | "referral_completed"
+        | "alternative_rejected"
+        | "order_placed"
       order_status:
         | "pending"
         | "confirmed_by_agent"
         | "completed"
         | "cancelled"
         | "rejected"
+        | "initiated"
       payment_method: "points" | "cash_at_pickup" | "card"
       payment_status: "initiated" | "success" | "failed" | "refunded"
       point_transaction_type:
@@ -1774,6 +1976,14 @@ export type Database = {
       prepay_plan_type: "silver" | "gold"
       prepay_status: "active" | "cancelled" | "completed"
       referral_status: "pending" | "completed"
+      stripe_payment_status:
+        | "initiated"
+        | "processing"
+        | "requires_action"
+        | "success"
+        | "failed"
+        | "canceled"
+        | "refunded"
       user_role: "customer" | "agent" | "admin"
     }
     CompositeTypes: {
@@ -1910,7 +2120,7 @@ export const Constants = {
       notification_event: [
         "new_order_for_agent",
         "order_confirmed",
-        "pickup_ready",
+        "alternative_accepted",
         "order_completed",
         "points_earned",
         "weekly_prepay_points",
@@ -1921,6 +2131,10 @@ export const Constants = {
         "order_cancelled",
         "order_rejected",
         "admin_announcement",
+        "referral_joined",
+        "referral_completed",
+        "alternative_rejected",
+        "order_placed",
       ],
       order_status: [
         "pending",
@@ -1928,6 +2142,7 @@ export const Constants = {
         "completed",
         "cancelled",
         "rejected",
+        "initiated",
       ],
       payment_method: ["points", "cash_at_pickup", "card"],
       payment_status: ["initiated", "success", "failed", "refunded"],
@@ -1941,6 +2156,15 @@ export const Constants = {
       prepay_plan_type: ["silver", "gold"],
       prepay_status: ["active", "cancelled", "completed"],
       referral_status: ["pending", "completed"],
+      stripe_payment_status: [
+        "initiated",
+        "processing",
+        "requires_action",
+        "success",
+        "failed",
+        "canceled",
+        "refunded",
+      ],
       user_role: ["customer", "agent", "admin"],
     },
   },

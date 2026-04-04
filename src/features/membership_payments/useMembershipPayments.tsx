@@ -8,8 +8,12 @@ import type {
 } from "../../types/supabase";
 
 
-type MembershipPayment = Tables<"membership_payments"> & {
+export type MembershipPayment = Tables<"membership_payments"> & {
   profiles?: { full_name: string | null } | null;
+  stripe_payments?: {
+    status: string;
+    stripe_payment_intent_id: string;
+  } | null;
 };
 
 export function useMembershipPayments() {
@@ -23,7 +27,7 @@ export function useMembershipPayments() {
     queryFn: async (): Promise<{ data: MembershipPayment[]; totalCount: number }> => {
       let query = supabase
         .from("membership_payments")
-        .select("*, profiles!inner(full_name)", { count: "exact" });
+        .select("*, profiles!inner(full_name), stripe_payments!membership_payments_payment_id_fkey(status, stripe_payment_intent_id)", { count: "exact" });
 
       if (search) {
         query = query.or(`profiles.full_name.ilike.%${search}%,provider_payment_id.ilike.%${search}%`);

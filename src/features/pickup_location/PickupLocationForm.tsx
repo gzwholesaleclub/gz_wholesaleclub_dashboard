@@ -40,7 +40,15 @@ const pickupLocationFormSchema = z.object({
     .string()
     .min(1, "Pickup location name is required")
     .min(2, "Name must be at least 2 characters"),
+  name_fr: z
+    .string()
+    .min(1, "Pickup location name is required")
+    .min(2, "Name must be at least 2 characters"),
   address: z
+    .string()
+    .min(1, "Address is required")
+    .min(5, "Address must be at least 5 characters"),
+  address_fr: z
     .string()
     .min(1, "Address is required")
     .min(5, "Address must be at least 5 characters"),
@@ -71,7 +79,9 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
     resolver: zodResolver(pickupLocationFormSchema),
     defaultValues: {
       name: "",
+      name_fr: "",
       address: "",
+      address_fr: "",
       // agent_user_id: undefined,
       registration_fee: 50,
     },
@@ -110,7 +120,9 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
     if (pickupLocation) {
       form.reset({
         name: pickupLocation.name || "",
+        name_fr: pickupLocation.name_fr || "",
         address: pickupLocation.address || "",
+        address_fr: pickupLocation.address_fr || "",
         // agent_user_id: pickupLocation.agent_user_id || undefined,
         is_active: pickupLocation.is_active ?? true,
         registration_fee: pickupLocation.registration_fee ?? 50,
@@ -129,7 +141,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <FieldLabel htmlFor="name">Name</FieldLabel>
+            <FieldLabel htmlFor="name">Name (English)</FieldLabel>
             <Input
               {...form.register("name")}
               placeholder="Enter pickup location name"
@@ -143,7 +155,21 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
           </div>
 
           <div>
-            <FieldLabel htmlFor="address">Address</FieldLabel>
+            <FieldLabel htmlFor="name_fr">Name (French)</FieldLabel>
+            <Input
+              {...form.register("name_fr")}
+              placeholder="Entrez le nom du lieu de ramassage"
+              disabled={form.formState.isSubmitting}
+            />
+            {form.formState.errors.name_fr && (
+              <p className="text-xs text-red-600 mt-1">
+                {form.formState.errors.name_fr.message}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <FieldLabel htmlFor="address">Address (English)</FieldLabel>
             <Input
               {...form.register("address")}
               placeholder="Enter address"
@@ -152,6 +178,20 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
             {form.formState.errors.address && (
               <p className="text-xs text-red-600 mt-1">
                 {form.formState.errors.address.message}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <FieldLabel htmlFor="address_fr">Address (French)</FieldLabel>
+            <Input
+              {...form.register("address_fr")}
+              placeholder="Entrez l'adresse"
+              disabled={form.formState.isSubmitting}
+            />
+            {form.formState.errors.address_fr && (
+              <p className="text-xs text-red-600 mt-1">
+                {form.formState.errors.address_fr.message}
               </p>
             )}
           </div>

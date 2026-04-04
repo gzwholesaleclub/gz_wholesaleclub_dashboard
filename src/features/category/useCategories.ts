@@ -123,6 +123,7 @@ export function useCreateCategory() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["categories"] });
+      queryClient.invalidateQueries({ queryKey: ["all-categories"] });
     },
   });
 }
@@ -154,6 +155,7 @@ export function useUpdateCategory() {
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ["categories"] });
       queryClient.invalidateQueries({ queryKey: ["category", id] });
+      queryClient.invalidateQueries({ queryKey: ["all-categories"] });
     },
   });
 }
@@ -176,6 +178,7 @@ export function useDeleteCategory() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["categories"] });
+      queryClient.invalidateQueries({ queryKey: ["all-categories"] });
     },
   });
 }

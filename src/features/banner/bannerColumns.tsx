@@ -74,7 +74,12 @@ export const BannerColumns: ColumnDef<Banner>[] = [
     header: "Title",
     cell: ({ row }) => {
       const banner = row.original;
-      return <div className="font-medium">{banner.title}</div>;
+      return (
+        <div>
+          <div className="font-medium">{banner.title}</div>
+          <div className="text-sm text-gray-500">{banner.title_fr}</div>
+        </div>
+      );
     },
   },
   {

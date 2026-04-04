@@ -111,6 +111,7 @@ export function useCreateBanner() {
         .from("banners")
         .insert({
           title: payload.title,
+          title_fr: payload.title_fr,
           image: payload.image,
           is_active: payload.is_active,
         })
@@ -157,6 +158,7 @@ export function useUpdateBanner() {
         .from("banners")
         .update({
           title: updates.title,
+          title_fr: updates.title_fr,
           image: updates.image,
           is_active: updates.is_active,
         })

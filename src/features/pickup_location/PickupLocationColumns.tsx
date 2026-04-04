@@ -63,10 +63,28 @@ export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
   {
     accessorKey: "name",
     header: "Name",
+    cell: ({ row }) => {
+      const location = row.original;
+      return (
+        <div>
+          <div className="font-medium">{location.name}</div>
+          <div className="text-sm text-gray-500">{location.name_fr}</div>
+        </div>
+      );
+    },
   },
   {
     accessorKey: "address",
     header: "Address",
+    cell: ({ row }) => {
+      const location = row.original;
+      return (
+        <div>
+          <div className="text-sm">{location.address}</div>
+          <div className="text-xs text-gray-400">{location.address_fr}</div>
+        </div>
+      );
+    },
   },
   {
     accessorKey: "registration_fee",

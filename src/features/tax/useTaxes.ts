@@ -7,7 +7,7 @@ import { PAGE_SIZE } from "../../utils/constants";
 
 export type Tax = Tables<"taxes">;
 
-export function useAllTaxes() {
+export function useTaxes() {
   const [searchParams] = useSearchParams();
 
   const search = searchParams.get("search");
@@ -87,6 +87,7 @@ export function useCreateTax() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["taxes"] });
+      queryClient.invalidateQueries({ queryKey: ["all-taxes"] });
       toast.success("Tax created successfully");
     },
     onError: (error) => {
@@ -113,6 +114,7 @@ export function useUpdateTax() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["taxes"] });
       queryClient.invalidateQueries({ queryKey: ["tax", data.id] });
+      queryClient.invalidateQueries({ queryKey: ["all-taxes"] });
       toast.success("Tax updated successfully");
     },
     onError: (error) => {
@@ -131,10 +133,28 @@ export function useDeleteTax() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["taxes"] });
+      queryClient.invalidateQueries({ queryKey: ["all-taxes"] });
       toast.success("Tax deleted successfully");
     },
     onError: (error) => {
       toast.error(`Failed to delete tax: ${error.message}`);
+    },
+  });
+}
+
+
+export function useAllTaxes() {
+  return useQuery({
+    queryKey: ["all-taxes"],
+    queryFn: async (): Promise<Tax[]> => {
+      const { data, error } = await supabase
+        .from("taxes")
+        .select("*")
+        .eq("is_active", true)
+        .order("name", { ascending: true });
+
+      if (error) throw error;
+      return data ?? [];
     },
   });
 }

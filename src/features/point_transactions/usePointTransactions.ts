@@ -20,7 +20,7 @@ type PointTransactionUpdate = TablesUpdate<"point_transactions">;
 /* ------------------------------------------------- */
 /* 🟨 FETCH POINT TRANSACTION LIST (PAGINATION + SEARCH)     */
 /* ------------------------------------------------- */
-export function usePointTransactions() {
+export function usePointTransactions(userId?: string) {
   const [searchParams] = useSearchParams();
 
   const search = searchParams.get("search");
@@ -28,11 +28,15 @@ export function usePointTransactions() {
   const page = Number(searchParams.get("page") ?? 1);
 
   return useQuery({
-    queryKey: ["point_transactions", page, PAGE_SIZE, search, sort],
+    queryKey: ["point_transactions", userId, page, PAGE_SIZE, search, sort],
     queryFn: async (): Promise<{ data: PointTransaction[]; totalCount: number }> => {
       let query = supabase
         .from("point_transactions")
         .select("*, profiles!user_id(email,full_name),order:orders!related_order_id(order_number)", { count: "exact" });
+      
+      if (userId) {
+        query = query.eq("user_id", userId);
+      }
 
       // 🔍 Search
       if (search) {
