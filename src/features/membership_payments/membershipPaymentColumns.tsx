@@ -5,20 +5,6 @@ import { formatDateLong } from "@/utils/date";
 import { Check, X } from "lucide-react";
 import { formatUSD } from "@/utils/currency";
 
-const getPaymentStatusBadge = (status: string) => {
-  switch (status) {
-    case "success":
-      return <Badge className="bg-green-100 text-green-800 hover:bg-green-200">Success</Badge>;
-    case "failed":
-      return <Badge className="bg-red-100 text-red-800 hover:bg-red-200">Failed</Badge>;
-    case "initiated":
-      return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-200">Initiated</Badge>;
-    case "refunded":
-      return <Badge className="bg-orange-100 text-orange-800 hover:bg-orange-200">Refunded</Badge>;
-    default:
-      return <Badge className="bg-gray-100 text-gray-800 hover:bg-gray-200">{status}</Badge>;
-  }
-};
 
 export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
   {
@@ -41,24 +27,32 @@ export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
     id: "stripe_status",
     header: "Stripe Status",
     cell: ({ row }) => {
-      const stripePayment = row.original.stripe_payments?.[0];
+      const stripePayment = row.original.stripe_payments;
       if (!stripePayment) return "-";
-      
+
       const status = stripePayment.status;
       return (
-        <Badge className={
-          status === 'success' ? 'bg-green-100 text-green-800' :
-          status === 'failed' ? 'bg-red-100 text-red-800' :
-          status === 'processing' ? 'bg-yellow-100 text-yellow-800' :
-          status === 'requires_action' ? 'bg-orange-100 text-orange-800' :
-          status === 'refunded' ? 'bg-purple-100 text-purple-800' :
-          status === 'canceled' ? 'bg-gray-100 text-gray-800' :
-          'bg-blue-100 text-blue-800'
-        }>
-          {(status || 'unknown').toUpperCase().replace('_', ' ')}
+        <Badge
+          className={
+            status === "success"
+              ? "bg-green-100 text-green-800"
+              : status === "failed"
+              ? "bg-red-100 text-red-800"
+              : status === "processing"
+              ? "bg-yellow-100 text-yellow-800"
+              : status === "requires_action"
+              ? "bg-orange-100 text-orange-800"
+              : status === "refunded"
+              ? "bg-purple-100 text-purple-800"
+              : status === "canceled"
+              ? "bg-gray-100 text-gray-800"
+              : "bg-blue-100 text-blue-800"
+          }
+        >
+          {(status || "unknown").toUpperCase().replace("_", " ")}
         </Badge>
       );
-    }
+    },
   },
   {
     accessorKey: "amount",
@@ -69,19 +63,34 @@ export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
     },
   },
   {
-    accessorKey: "status",
-    header: "Status",
+    id: "membership_period",
+    header: "Membership Period",
     cell: ({ row }) => {
-      const status = row.getValue("status") as string;
-      return getPaymentStatusBadge(status);
+      const from = row.original.membership_from;
+      const to = row.original.membership_to;
+      if (!from || !to) return "-";
+      return (
+        <div className="flex flex-col text-xs">
+          <span>From: {formatDateLong(new Date(from))}</span>
+          <span>To: {formatDateLong(new Date(to))}</span>
+        </div>
+      );
     },
   },
   {
-    accessorKey: "payment_provider",
-    header: "Provider",
+    accessorKey: "is_renewal",
+    header: "Renewal",
     cell: ({ row }) => {
-      const provider = row.getValue("payment_provider") as string;
-      return provider || "-";
+      const isRenewal = row.getValue("is_renewal") as boolean;
+      return isRenewal ? (
+        <Badge variant="outline" className="border-blue-200 text-blue-700 bg-blue-50/50">
+          Renewal
+        </Badge>
+      ) : (
+        <Badge variant="outline" className="text-gray-500">
+          New
+        </Badge>
+      );
     },
   },
   {

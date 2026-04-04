@@ -28,6 +28,7 @@ import { useAllProducts } from "../product/useProducts";
 
 const bannerFormSchema = z.object({
   title: z.string().min(1, "Title is required").min(2, "Title must be at least 2 characters"),
+  title_fr: z.string().min(1, "Title is required").min(2, "Title must be at least 2 characters"),
   image: z.string().min(1, "Image is required"),
   is_active: z.boolean(),
   product_ids: z.array(z.string()).optional(),
@@ -55,6 +56,7 @@ export function BannerForm({ id, children }: BannerFormProps) {
     resolver: zodResolver(bannerFormSchema),
     defaultValues: {
       title: "",
+      title_fr: "",
       image: "",
       is_active: true,
       product_ids: [],
@@ -65,6 +67,7 @@ export function BannerForm({ id, children }: BannerFormProps) {
     if (banner && !form.formState.isDirty) {
       form.reset({
         title: banner.title ?? "",
+        title_fr: banner.title_fr ?? "",
         image: banner.image ?? "",
         is_active: banner.is_active ?? true,
         product_ids: banner.banner_products?.map((bp) => bp.product_id) ?? [],
@@ -103,10 +106,18 @@ export function BannerForm({ id, children }: BannerFormProps) {
 
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-2">
-            <FieldLabel htmlFor="title">Title</FieldLabel>
+            <FieldLabel htmlFor="title">Title (English)</FieldLabel>
             <Input id="title" {...form.register("title")} placeholder="Enter banner title" />
             {form.formState.errors.title && (
               <p className="text-xs text-red-600">{form.formState.errors.title.message}</p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <FieldLabel htmlFor="title_fr">Title (French)</FieldLabel>
+            <Input id="title_fr" {...form.register("title_fr")} placeholder="Entrez le titre de la bannière" />
+            {form.formState.errors.title_fr && (
+              <p className="text-xs text-red-600">{form.formState.errors.title_fr.message}</p>
             )}
           </div>
 

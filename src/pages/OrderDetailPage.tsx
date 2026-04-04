@@ -244,31 +244,28 @@ const OrderDetailPage = () => {
                       {order.items && Array.isArray(order.items) && order.items.length > 0 ? (
                         <div className="space-y-4">
                           {(order.items as any[]).map((item: any, index: number) => (
-                            <div 
-                              key={item.order_item_id || index} 
-                              className={`flex items-center space-x-4 p-4 border rounded-lg ${
-                                item.removed_by_agent 
-                                  ? 'border-red-200 bg-red-50' 
+                            <div
+                              key={item.order_item_id || index}
+                              className={`flex items-center space-x-4 p-4 border rounded-lg ${item.removed_by_agent
+                                  ? 'border-red-200 bg-red-50'
                                   : 'border-gray-200'
-                              }`}
-                            >
-                              <img 
-                                src={item.image_url} 
-                                alt={item.product_name_en || item.product_name_fr || 'Product'}
-                                className={`h-16 w-16 object-cover rounded-md ${
-                                  item.removed_by_agent ? 'opacity-50' : ''
                                 }`}
+                            >
+                              <img
+                                src={item.image_url}
+                                alt={item.product_name_en || item.product_name_fr || 'Product'}
+                                className={`h-16 w-16 object-cover rounded-md ${item.removed_by_agent ? 'opacity-50' : ''
+                                  }`}
                                 onError={(e) => {
                                   e.currentTarget.src = '/placeholder-product.png';
                                 }}
                               />
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center justify-between">
-                                  <h4 className={`text-sm font-medium truncate ${
-                                    item.removed_by_agent 
-                                      ? 'text-red-700 line-through' 
+                                  <h4 className={`text-sm font-medium truncate ${item.removed_by_agent
+                                      ? 'text-red-700 line-through'
                                       : 'text-gray-900'
-                                  }`}>
+                                    }`}>
                                     {item.product_name_en || item.product_name_fr || 'Unknown Product'}
                                   </h4>
                                   {item.removed_by_agent && (
@@ -293,11 +290,10 @@ const OrderDetailPage = () => {
                                 )}
                               </div>
                               <div className="text-right">
-                                <p className={`text-sm font-medium ${
-                                  item.removed_by_agent 
-                                    ? 'text-red-700 line-through' 
+                                <p className={`text-sm font-medium ${item.removed_by_agent
+                                    ? 'text-red-700 line-through'
                                     : 'text-gray-900'
-                                }`}>
+                                  }`}>
                                   {formatUSD(item.price_at_purchase)}
                                 </p>
                                 <p className="text-xs text-gray-500">
@@ -326,11 +322,11 @@ const OrderDetailPage = () => {
                               {order.subtotal_amount ? formatUSD(order.subtotal_amount) : '-'}
                             </dd>
                           </div>
-                          
+
                           <div className="flex justify-between items-center py-2 border-b border-gray-200">
                             <dt className="text-sm text-gray-600">Tax</dt>
                             <dd className="text-sm font-medium text-gray-900">
-                             {order.tax_amount ? formatUSD(order.tax_amount) : '$0.00'}
+                              {order.tax_amount ? formatUSD(order.tax_amount) : '$0.00'}
                             </dd>
                           </div>
 
@@ -357,12 +353,12 @@ const OrderDetailPage = () => {
                       </div>
                       <Badge className={
                         stripePayment.status === 'success' ? 'bg-green-100 text-green-800' :
-                        stripePayment.status === 'failed' ? 'bg-red-100 text-red-800' :
-                        stripePayment.status === 'processing' ? 'bg-yellow-100 text-yellow-800' :
-                        stripePayment.status === 'requires_action' ? 'bg-orange-100 text-orange-800' :
-                        stripePayment.status === 'refunded' ? 'bg-purple-100 text-purple-800' :
-                        stripePayment.status === 'canceled' ? 'bg-gray-100 text-gray-800' :
-                        'bg-blue-100 text-blue-800'
+                          stripePayment.status === 'failed' ? 'bg-red-100 text-red-800' :
+                            stripePayment.status === 'processing' ? 'bg-yellow-100 text-yellow-800' :
+                              stripePayment.status === 'requires_action' ? 'bg-orange-100 text-orange-800' :
+                                stripePayment.status === 'refunded' ? 'bg-purple-100 text-purple-800' :
+                                  stripePayment.status === 'canceled' ? 'bg-gray-100 text-gray-800' :
+                                    'bg-blue-100 text-blue-800'
                       }>
                         {(stripePayment.status || 'unknown').toUpperCase().replace('_', ' ')}
                       </Badge>
@@ -373,7 +369,7 @@ const OrderDetailPage = () => {
                           <dt className="text-sm font-medium text-gray-500">Stripe Payment Intent ID</dt>
                           <dd className="mt-1 text-sm text-gray-900 font-mono flex items-center gap-2">
                             {stripePayment.stripe_payment_intent_id}
-                            <a 
+                            <a
                               href={`https://dashboard.stripe.com/payments/${stripePayment.stripe_payment_intent_id}`}
                               target="_blank"
                               rel="noopener noreferrer"

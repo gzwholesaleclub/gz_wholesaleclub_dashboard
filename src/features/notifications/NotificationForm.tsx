@@ -20,6 +20,7 @@ import SingleFileUpload from "@/components/SingleFileUpload";
 
 const notificationFormSchema = z.object({
   message: z.string().min(1, "Message is required"),
+  message_fr: z.string().min(1, "Message is required"),
   user_id: z.string().optional().nullable(),
   send_to_all: z.boolean(),
   image: z.string().optional().nullable(),
@@ -40,6 +41,7 @@ export function NotificationForm({ children }: NotificationFormProps) {
     resolver: zodResolver(notificationFormSchema),
     defaultValues: {
       message: "",
+      message_fr: "",
       user_id: "",
       send_to_all: false,
       image: "",
@@ -49,6 +51,7 @@ export function NotificationForm({ children }: NotificationFormProps) {
   const onSubmit = (data: NotificationFormData) => {
     createNotification.mutate({
       message: data.message,
+      message_fr: data.message_fr,
       event: "admin_announcement", // or any default event from the accepted enum
       user_id: data.send_to_all ? null : (data.user_id || null),
       image: data.image || null,
@@ -76,7 +79,7 @@ export function NotificationForm({ children }: NotificationFormProps) {
 
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-2">
-            <FieldLabel htmlFor="message">Message</FieldLabel>
+            <FieldLabel htmlFor="message">Message (English)</FieldLabel>
             <Input
               id="message"
               {...form.register("message")}
@@ -85,6 +88,20 @@ export function NotificationForm({ children }: NotificationFormProps) {
             {form.formState.errors.message && (
               <p className="text-xs text-red-600">
                 {form.formState.errors.message.message}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <FieldLabel htmlFor="message_fr">Message (French)</FieldLabel>
+            <Input
+              id="message_fr"
+              {...form.register("message_fr")}
+              placeholder="Entrez le message de notification"
+            />
+            {form.formState.errors.message_fr && (
+              <p className="text-xs text-red-600">
+                {form.formState.errors.message_fr.message}
               </p>
             )}
           </div>

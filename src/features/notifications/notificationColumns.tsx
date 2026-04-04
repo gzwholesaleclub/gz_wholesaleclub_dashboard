@@ -80,11 +80,19 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
     header: "Message",
     cell: ({ row }) => {
       const message = row.getValue("message") as string;
+      const messageFr = row.original.message_fr;
       const isRead = row.original.is_read;
       return (
-        <span className={isRead ? "text-gray-600" : "text-gray-900"}>
-          {message.length > 50 ? `${message.substring(0, 50)}...` : message}
-        </span>
+        <div className="flex flex-col">
+          <span className={isRead ? "text-gray-600 font-medium" : "text-gray-900 font-medium"}>
+            {message.length > 50 ? `${message.substring(0, 50)}...` : message}
+          </span>
+          {messageFr && (
+            <span className="text-xs text-gray-400">
+              {messageFr.length > 40 ? `${messageFr.substring(0, 40)}...` : messageFr}
+            </span>
+          )}
+        </div>
       );
     },
   },

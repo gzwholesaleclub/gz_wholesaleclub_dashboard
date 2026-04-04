@@ -58,6 +58,7 @@ export type Database = {
           is_active: boolean
           is_deleted: boolean
           title: string
+          title_fr: string | null
           updated_at: string | null
         }
         Insert: {
@@ -67,6 +68,7 @@ export type Database = {
           is_active?: boolean
           is_deleted?: boolean
           title: string
+          title_fr?: string | null
           updated_at?: string | null
         }
         Update: {
@@ -76,6 +78,7 @@ export type Database = {
           is_active?: boolean
           is_deleted?: boolean
           title?: string
+          title_fr?: string | null
           updated_at?: string | null
         }
         Relationships: []
@@ -255,6 +258,9 @@ export type Database = {
           auto_renew: boolean | null
           created_at: string | null
           id: string
+          is_renewal: boolean | null
+          membership_from: string | null
+          membership_to: string | null
           payment_id: string | null
           pickup_location_id: string | null
           status: Database["public"]["Enums"]["payment_status"] | null
@@ -266,6 +272,9 @@ export type Database = {
           auto_renew?: boolean | null
           created_at?: string | null
           id?: string
+          is_renewal?: boolean | null
+          membership_from?: string | null
+          membership_to?: string | null
           payment_id?: string | null
           pickup_location_id?: string | null
           status?: Database["public"]["Enums"]["payment_status"] | null
@@ -277,6 +286,9 @@ export type Database = {
           auto_renew?: boolean | null
           created_at?: string | null
           id?: string
+          is_renewal?: boolean | null
+          membership_from?: string | null
+          membership_to?: string | null
           payment_id?: string | null
           pickup_location_id?: string | null
           status?: Database["public"]["Enums"]["payment_status"] | null
@@ -358,6 +370,7 @@ export type Database = {
           is_deleted: boolean
           is_read: boolean | null
           message: string
+          message_fr: string | null
           order_id: string | null
           prepay_plan_id: string | null
           updated_at: string | null
@@ -371,6 +384,7 @@ export type Database = {
           is_deleted?: boolean
           is_read?: boolean | null
           message: string
+          message_fr?: string | null
           order_id?: string | null
           prepay_plan_id?: string | null
           updated_at?: string | null
@@ -384,6 +398,7 @@ export type Database = {
           is_deleted?: boolean
           is_read?: boolean | null
           message?: string
+          message_fr?: string | null
           order_id?: string | null
           prepay_plan_id?: string | null
           updated_at?: string | null
@@ -785,6 +800,8 @@ export type Database = {
           is_active: boolean
           is_deleted: boolean | null
           name: string
+          name_fr: string | null
+          address_fr: string | null
           registration_fee: number | null
         }
         Insert: {
@@ -794,6 +811,8 @@ export type Database = {
           is_active?: boolean
           is_deleted?: boolean | null
           name: string
+          name_fr?: string | null
+          address_fr?: string | null
           registration_fee?: number | null
         }
         Update: {
@@ -803,6 +822,8 @@ export type Database = {
           is_active?: boolean
           is_deleted?: boolean | null
           name?: string
+          name_fr?: string | null
+          address_fr?: string | null
           registration_fee?: number | null
         }
         Relationships: []
