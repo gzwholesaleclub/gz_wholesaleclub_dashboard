@@ -1,7 +1,7 @@
 // features/notifications/notificationColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import type { Tables } from "../../types/supabase";
-import { formatDateLong } from "@/utils/date";
+import { formatDateTime } from "@/utils/date";
 import { useDeleteNotification } from "./useNotifications";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -48,8 +48,7 @@ export const NotificationColumns: ColumnDef<Notification>[] = [
     accessorKey: "created_at",
     header: "Date",
     cell: ({ row }) => {
-      const date = new Date(row.getValue("created_at"));
-      return formatDateLong(date);
+      return formatDateTime(row.getValue("created_at"));
     },
   },
   {

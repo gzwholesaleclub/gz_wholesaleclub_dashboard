@@ -1363,15 +1363,6 @@ BEGIN
   FROM profiles 
   WHERE id = v_user_id;
 
-  -- Fallback: If user hasn't set a preference, use the first available branch
-  IF v_default_location_id IS NULL THEN
-    SELECT id INTO v_default_location_id 
-    FROM pickup_locations 
-    WHERE is_active = true AND is_deleted = false 
-    ORDER BY created_at ASC 
-    LIMIT 1;
-  END IF;
-
   /* ----------------------------------------
      1️⃣ Resolve Kitchen Equipment category
   ---------------------------------------- */
@@ -1414,21 +1405,39 @@ BEGIN
     ),
 
     /* ---------------- Pickup Locations ---------------- */
-    'pickup_locations', (
-      SELECT COALESCE(jsonb_agg(
+    -- 'pickup_locations', (
+    --   SELECT COALESCE(jsonb_agg(
+    --     jsonb_build_object(
+    --       'id', id, 
+    --       'name', name, 
+    --       'name_fr', name_fr, -- 🆕 French
+    --       'address', address,
+    --       'address_fr', address_fr, -- 🆕 French
+    --       'registration_fee',registration_fee,
+    --       'is_default', (id = v_default_location_id) -- Based strictly on profile/fallback
+    --     )
+    --   ), '[]'::jsonb)
+    --   FROM pickup_locations
+    --   WHERE is_active = true AND is_deleted = false
+    -- ),
+    /* ---------------- Pickup Location (Single Subscribed) ---------------- */
+  'pickup_locations', (
+    SELECT jsonb_build_array( 
         jsonb_build_object(
           'id', id, 
           'name', name, 
-          'name_fr', name_fr, -- 🆕 French
+          'name_fr', name_fr, 
           'address', address,
-          'address_fr', address_fr, -- 🆕 French
-          'registration_fee',registration_fee,
-          'is_default', (id = v_default_location_id) -- Based strictly on profile/fallback
+          'address_fr', address_fr, 
+          'registration_fee', registration_fee,
+          'is_default', true
         )
-      ), '[]'::jsonb)
-      FROM pickup_locations
-      WHERE is_active = true AND is_deleted = false
-    ),
+      )
+    FROM pickup_locations
+    WHERE id = v_default_location_id -- 🎯 Filter strictly by the resolved default location
+      AND is_active = true 
+      AND is_deleted = false
+  ),
 
     /* ---------------- Kitchen Equipment ---------------- */
     'kitchen_equipment', (
@@ -4572,7 +4581,8 @@ CREATE TABLE IF NOT EXISTS "public"."webhook_logs" (
     "user_id" "uuid",
     "payload" "jsonb" NOT NULL,
     "error_message" "text",
-    "created_at" timestamp with time zone DEFAULT "now"()
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "stripe_payment_intent_id" "text"
 );
 
 
@@ -4785,6 +4795,10 @@ CREATE INDEX "idx_prepay_active" ON "public"."prepay_plans" USING "btree" ("stat
 
 
 CREATE INDEX "idx_webhook_logs_event_type" ON "public"."webhook_logs" USING "btree" ("event_type");
+
+
+
+CREATE INDEX "idx_webhook_logs_payment_intent_id" ON "public"."webhook_logs" USING "btree" ("stripe_payment_intent_id");
 
 
 
@@ -5060,6 +5074,11 @@ ALTER TABLE ONLY "public"."stripe_payments"
 
 ALTER TABLE ONLY "public"."stripe_payments"
     ADD CONSTRAINT "stripe_payments_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."webhook_logs"
+    ADD CONSTRAINT "webhook_logs_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."profiles"("id");
 
 
 

@@ -341,21 +341,21 @@ export type Database = {
           {
             foreignKeyName: "membership_payments_user_id_fkey"
             columns: ["user_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "order_details"
             referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "membership_payments_user_id_fkey"
             columns: ["user_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "order_details_view"
             referencedColumns: ["customer_id"]
           },
           {
             foreignKeyName: "membership_payments_user_id_fkey"
             columns: ["user_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
@@ -795,35 +795,35 @@ export type Database = {
       pickup_locations: {
         Row: {
           address: string
+          address_fr: string | null
           created_at: string | null
           id: string
           is_active: boolean
           is_deleted: boolean | null
           name: string
           name_fr: string | null
-          address_fr: string | null
           registration_fee: number | null
         }
         Insert: {
           address: string
+          address_fr?: string | null
           created_at?: string | null
           id?: string
           is_active?: boolean
           is_deleted?: boolean | null
           name: string
           name_fr?: string | null
-          address_fr?: string | null
           registration_fee?: number | null
         }
         Update: {
           address?: string
+          address_fr?: string | null
           created_at?: string | null
           id?: string
           is_active?: boolean
           is_deleted?: boolean | null
           name?: string
           name_fr?: string | null
-          address_fr?: string | null
           registration_fee?: number | null
         }
         Relationships: []
@@ -1259,6 +1259,7 @@ export type Database = {
           gender: Database["public"]["Enums"]["gender_type"] | null
           id: string
           is_deleted: boolean | null
+          is_registered: boolean
           landmark: string | null
           membership_end_date: string | null
           membership_id: string
@@ -1292,6 +1293,7 @@ export type Database = {
           gender?: Database["public"]["Enums"]["gender_type"] | null
           id: string
           is_deleted?: boolean | null
+          is_registered?: boolean
           landmark?: string | null
           membership_end_date?: string | null
           membership_id?: string
@@ -1327,6 +1329,7 @@ export type Database = {
           gender?: Database["public"]["Enums"]["gender_type"] | null
           id?: string
           is_deleted?: boolean | null
+          is_registered?: boolean
           landmark?: string | null
           membership_end_date?: string | null
           membership_id?: string
@@ -1623,6 +1626,7 @@ export type Database = {
           payload: Json
           status: string | null
           stripe_event_id: string
+          stripe_payment_intent_id: string | null
           stripe_request_id: string | null
           user_id: string | null
         }
@@ -1634,6 +1638,7 @@ export type Database = {
           payload: Json
           status?: string | null
           stripe_event_id: string
+          stripe_payment_intent_id?: string | null
           stripe_request_id?: string | null
           user_id?: string | null
         }
@@ -1645,10 +1650,33 @@ export type Database = {
           payload?: Json
           status?: string | null
           stripe_event_id?: string
+          stripe_payment_intent_id?: string | null
           stripe_request_id?: string | null
           user_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "webhook_logs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "webhook_logs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "order_details_view"
+            referencedColumns: ["customer_id"]
+          },
+          {
+            foreignKeyName: "webhook_logs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
@@ -1738,19 +1766,9 @@ export type Database = {
         }
         Returns: undefined
       }
-      agent_update_payment_method: {
-        Args: {
-          p_new_payment_method: Database["public"]["Enums"]["payment_method"]
-          p_order_id: string
-        }
-        Returns: Json
-      }
       assert_not_blocked: { Args: never; Returns: undefined }
+      auto_expire_memberships: { Args: never; Returns: undefined }
       cancel_order: { Args: { p_order_id: string }; Returns: undefined }
-      complete_order_payment: {
-        Args: { p_order_id: string }
-        Returns: undefined
-      }
       create_notification: {
         Args: {
           p_event: Database["public"]["Enums"]["notification_event"]
@@ -1861,7 +1879,6 @@ export type Database = {
         Args: { p_notification_id: string }
         Returns: undefined
       }
-      pay_with_points: { Args: { p_order_id: string }; Returns: undefined }
       place_order: {
         Args: {
           p_payment_method: Database["public"]["Enums"]["payment_method"]
@@ -1874,6 +1891,10 @@ export type Database = {
         Returns: undefined
       }
       recalculate_order_total: {
+        Args: { p_order_id: string }
+        Returns: undefined
+      }
+      recalculate_order_total_old: {
         Args: { p_order_id: string }
         Returns: undefined
       }
@@ -1912,7 +1933,7 @@ export type Database = {
         }
         Returns: undefined
       }
-      update_user_default_location: {
+      update_user_default_location_blocked: {
         Args: { p_location_id: string }
         Returns: Json
       }

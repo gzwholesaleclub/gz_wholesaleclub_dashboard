@@ -1,6 +1,6 @@
 import { type ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
-import { formatDateLong } from "@/utils/date";
+import { formatDateTimeFull } from "@/utils/date";
 import type { WebhookLog } from "./useWebhookLogs";
 
 const getStatusBadge = (status: string) => {
@@ -20,7 +20,7 @@ export const webhookLogColumns: ColumnDef<WebhookLog>[] = [
   {
     accessorKey: "created_at",
     header: "Timestamp",
-    cell: ({ row }) => formatDateLong(row.getValue("created_at")),
+    cell: ({ row }) => formatDateTimeFull(row.getValue("created_at")),
   },
   {
     accessorKey: "event_type",
@@ -38,12 +38,36 @@ export const webhookLogColumns: ColumnDef<WebhookLog>[] = [
   },
   {
     accessorKey: "stripe_event_id",
-    header: "Stripe ID",
+    header: "Event ID",
     cell: ({ row }) => (
-      <span className="font-mono text-xs text-gray-500">
+      <span className="font-mono text-[10px] text-gray-500">
         {row.getValue("stripe_event_id")}
       </span>
     ),
+  },
+  // {
+  //   accessorKey: "stripe_request_id",
+  //   header: "Request ID",
+  //   cell: ({ row }) => {
+  //     const id = row.original.stripe_request_id;
+  //     return (
+  //       <span className="font-mono text-[10px] text-gray-400">
+  //         {id || "-"}
+  //       </span>
+  //     );
+  //   },
+  // },
+  {
+    id: "stripe_payment_intent_id",
+    header: "Payment Intent",
+    cell: ({ row }) => {
+      const id = row.original.stripe_payment_intent_id;
+      return (
+        <span className="font-mono text-[10px] text-gray-400">
+          {id || "-"}
+        </span>
+      );
+    },
   },
   {
     accessorKey: "error_message",

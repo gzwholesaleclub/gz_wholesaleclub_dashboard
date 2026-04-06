@@ -16,6 +16,7 @@ import {
   Coins,
   Ban,
   UserCheck,
+  CreditCard,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useReferrals } from "@/features/referral/useReferrals";
@@ -28,6 +29,10 @@ import { OrderColumns } from "@/features/order/OrderColumns";
 import { usePointTransactions } from "@/features/point_transactions/usePointTransactions";
 import { PointTransactionTable } from "@/features/point_transactions/PointTransactionTable";
 import { PointTransactionColumns } from "@/features/point_transactions/pointTransactionColumns";
+import { formatDateLong } from "@/utils/date";
+import { useMembershipPayments } from "@/features/membership_payments/useMembershipPayments";
+import { MembershipPaymentTable } from "@/features/membership_payments/membershipPaymentTable";
+import { MembershipPaymentColumns } from "@/features/membership_payments/membershipPaymentColumns";
 import { PAGE_SIZE } from "@/utils/constants";
 
 const CustomerDetailPage = () => {
@@ -37,6 +42,8 @@ const CustomerDetailPage = () => {
   const { data: ordersData, isLoading: ordersLoading } = useOrders(id);
   const { data: pointTransactionsData, isLoading: pointTransactionsLoading } =
     usePointTransactions(id);
+  const { data: membershipData, isLoading: membershipLoading } =
+    useMembershipPayments(id);
   const blockUnblockUser = useBlockUnblockUser();
   const [showBlockDialog, setShowBlockDialog] = useState(false);
 
@@ -108,14 +115,6 @@ const CustomerDetailPage = () => {
     );
   }
 
-  const formatDateLong = (dateString: string | null) => {
-    if (!dateString) return "N/A";
-    return new Date(dateString).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-  };
 
   const getMembershipStatusColor = (status: string) => {
     switch (status) {
@@ -447,6 +446,44 @@ const CustomerDetailPage = () => {
                         </dd>
                       </div>
                     </dl>
+                  </div>
+                </section>
+
+                {/* Membership History Section */}
+                <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-cyan-50 to-blue-50">
+                    <div className="flex items-center">
+                      <div className="bg-cyan-100 rounded-lg p-3 mr-4">
+                        <CreditCard className="h-6 w-6 text-cyan-600" />
+                      </div>
+                      <div>
+                        <h2 className="text-xl font-semibold text-gray-900">
+                          Membership History
+                        </h2>
+                        <p className="mt-1 text-sm text-gray-600">
+                          View customer membership payments and renewals
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="px-6 py-6">
+                    <div className="space-y-4">
+                      <MembershipPaymentTable
+                        columns={MembershipPaymentColumns.filter(
+                          (col) =>
+                            (col as any).accessorKey !== "profiles.full_name"
+                        )}
+                        data={membershipData?.data || []}
+                        isLoading={membershipLoading}
+                      />
+                      {membershipData && (
+                        <ReferralPagination
+                          totalCount={membershipData.totalCount}
+                          pageSize={PAGE_SIZE}
+                        />
+                      )}
+                    </div>
                   </div>
                 </section>
 

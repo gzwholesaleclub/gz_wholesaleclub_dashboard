@@ -19,7 +19,7 @@ export function useWebhookLogs() {
         .select("*", { count: "exact" });
 
       if (search) {
-        query = query.or(`stripe_event_id.ilike.%${search}%,event_type.ilike.%${search}%`);
+        query = query.or(`stripe_payment_intent_id.ilike.%${search}%,event_type.ilike.%${search}%`);
       }
 
       query = query.order("created_at", { ascending: false });

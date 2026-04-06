@@ -1,9 +1,10 @@
 import { type ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
-import { formatDateLong } from "@/utils/date";
+import { formatDateTimeFull } from "@/utils/date";
 import { formatUSD } from "@/utils/currency";
 import type { StripePayment } from "./useStripePayments";
 import { ExternalLink } from "lucide-react";
+import { CopyButton } from "@/components/ui/copy-button";
 
 const getStatusBadge = (status: StripePayment["status"]) => {
   if (!status) return <Badge variant="outline">Unknown</Badge>;
@@ -31,7 +32,7 @@ export const stripePaymentColumns: ColumnDef<StripePayment>[] = [
   {
     accessorKey: "created_at",
     header: "Date",
-    cell: ({ row }) => formatDateLong(row.getValue("created_at")),
+    cell: ({ row }) => formatDateTimeFull(row.getValue("created_at")),
   },
   {
     accessorKey: "profiles.full_name",
@@ -62,18 +63,19 @@ export const stripePaymentColumns: ColumnDef<StripePayment>[] = [
   },
   {
     accessorKey: "stripe_payment_intent_id",
-    header: "Stripe ID",
+    header: "Stripe Intent ID",
     cell: ({ row }) => {
       const id = row.getValue("stripe_payment_intent_id") as string;
       if (!id) return "-";
       return (
         <div className="flex items-center gap-1 font-mono text-xs">
           <span className="truncate max-w-[100px]">{id}</span>
+          <CopyButton value={id} />
           <a
             href={`https://dashboard.stripe.com/payments/${id}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-blue-600 hover:text-blue-800"
+            className="text-blue-600 hover:text-blue-800 ml-1"
           >
             <ExternalLink className="h-3 w-3" />
           </a>

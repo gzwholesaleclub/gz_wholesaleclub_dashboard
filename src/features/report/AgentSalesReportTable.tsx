@@ -12,10 +12,11 @@ import { useAllAgents } from "@/features/agent/useAgents";
 import { supabase } from "@/lib/supabase";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { getStartOfMonth, getToday, formatDateToISO } from "@/utils/date";
 
 export function AgentSalesReportTable() {
-  const [startDate, setStartDate] = useState("2026-03-01");
-  const [endDate, setEndDate] = useState("2026-03-31");
+  const [startDate, setStartDate] = useState(getStartOfMonth());
+  const [endDate, setEndDate] = useState(getToday());
   const [activePreset, setActivePreset] = useState("custom");
   const [agentId, setAgentId] = useState<string | undefined>();
   const [locationId, setLocationId] = useState<string | undefined>();
@@ -77,15 +78,15 @@ export function AgentSalesReportTable() {
         break;
     }
 
-    setStartDate(start.toISOString().split("T")[0]);
-    setEndDate(end.toISOString().split("T")[0]);
+    setStartDate(formatDateToISO(start));
+    setEndDate(formatDateToISO(end));
     setPage(1);
   };
 
   const handleExportPDF = async () => {
     try {
       setIsExporting(true);
-      
+
       const { data, error } = await supabase.rpc("get_agent_report", {
         p_date_from: startDate || null,
         p_date_to: endDate || null,
@@ -96,28 +97,28 @@ export function AgentSalesReportTable() {
       });
 
       if (error) throw error;
-      
+
       const exportData = data?.data || [];
       const exportSummary = data?.summary || {};
-      
+
       if (!exportData.length) {
         alert("No data available to export.");
         return;
       }
 
       const doc = new jsPDF();
-      
+
       // Title
       doc.setFontSize(16);
       doc.text("Agent Performance Report", 14, 15);
-      
+
       // Metadata (filters)
       doc.setFontSize(10);
       doc.setTextColor(100);
       doc.text(`Period: ${startDate} to ${endDate}`, 14, 25);
       if (agentId && agentId !== "all") doc.text(`Agent: ${agents.find((a: any) => a.id === agentId)?.full_name || 'All'}`, 14, 30);
       if (locationId && locationId !== "all") doc.text(`Location: ${locations.find((l: any) => l.id === locationId)?.name || 'All'}`, 14, 35);
-      
+
       // Totals summary
       doc.setTextColor(0);
       doc.text(`Active Agents: ${exportSummary.total_agents_active || 0}`, 140, 25);
@@ -219,8 +220,8 @@ export function AgentSalesReportTable() {
           </Select>
         </div>
 
-        <Button 
-          variant="outline" 
+        <Button
+          variant="outline"
           className="h-10 ml-auto rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
           onClick={handleExportPDF}
           disabled={isExporting}
@@ -241,11 +242,10 @@ export function AgentSalesReportTable() {
           <div key={preset.id} className="flex items-center gap-3">
             <button
               onClick={() => handlePresetChange(preset.id)}
-              className={`text-[12px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${
-                activePreset === preset.id 
-                  ? "bg-gray-100 text-gray-900" 
+              className={`text-[12px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${activePreset === preset.id
+                  ? "bg-gray-100 text-gray-900"
                   : "text-gray-400 hover:text-gray-600 hover:bg-gray-50"
-              }`}
+                }`}
             >
               {preset.label}
             </button>
@@ -255,99 +255,99 @@ export function AgentSalesReportTable() {
       </div>
 
       <div className="space-y-4">
-      <div className="rounded-xl border border-gray-100 overflow-hidden bg-white shadow-sm">
-        <Table>
-          <TableHeader className="bg-gray-50/50">
-            <TableRow>
-              <TableHead className="font-bold text-gray-900 px-4 py-3">Agent Name</TableHead>
-              <TableHead className="font-bold text-gray-900 px-4">Location</TableHead>
-              <TableHead className="font-bold text-gray-900 text-center px-4">Total</TableHead>
-              <TableHead className="font-bold text-gray-900 text-center px-4 text-emerald-600">Done</TableHead>
-              <TableHead className="font-bold text-gray-900 text-center px-4 text-rose-600">Rej</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Revenue</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Points</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Done %</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Rej %</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
+        <div className="rounded-xl border border-gray-100 overflow-hidden bg-white shadow-sm">
+          <Table>
+            <TableHeader className="bg-gray-50/50">
               <TableRow>
-                <TableCell colSpan={9} className="text-center py-10 text-gray-500">
-                  Loading agent data...
-                </TableCell>
+                <TableHead className="font-bold text-gray-900 px-4 py-3">Agent Name</TableHead>
+                <TableHead className="font-bold text-gray-900 px-4">Location</TableHead>
+                <TableHead className="font-bold text-gray-900 text-center px-4">Total</TableHead>
+                <TableHead className="font-bold text-gray-900 text-center px-4 text-emerald-600">Done</TableHead>
+                <TableHead className="font-bold text-gray-900 text-center px-4 text-rose-600">Rej</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Revenue</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Points</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Done %</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Rej %</TableHead>
               </TableRow>
-            ) : !data?.length ? (
-              <TableRow>
-                <TableCell colSpan={9} className="text-center py-10 text-gray-500 bg-gray-50/50">
-                  No agent performance data found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              data.map((row, i) => (
-                <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
-                  <TableCell className="font-medium text-gray-900 px-4 py-3">
-                    <div className="flex flex-col">
-                      <span>{row.agent_name}</span>
-                      <span className="text-[11px] text-gray-400">{row.agent_email}</span>
-                    </div>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableRow>
+                  <TableCell colSpan={9} className="text-center py-10 text-gray-500">
+                    Loading agent data...
                   </TableCell>
-                  <TableCell className="text-gray-600 px-4">{row.assigned_location || "-"}</TableCell>
-                  <TableCell className="text-center font-medium px-4">{row.total_handled}</TableCell>
-                  <TableCell className="text-center text-emerald-600 font-medium px-4">{row.completed_count}</TableCell>
-                  <TableCell className="text-center text-rose-600 font-medium px-4">{row.rejected_count}</TableCell>
-                  <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(row.revenue_generated)}</TableCell>
-                  <TableCell className="text-right text-gray-600 px-4">{row.points_issued}</TableCell>
-                  <TableCell className="text-right font-medium text-emerald-600 px-4">{Number(row.completion_rate).toFixed(2)}%</TableCell>
-                  <TableCell className="text-right font-medium text-rose-600 px-4">{Number(row.rejection_rate).toFixed(2)}%</TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-          <TableFooter className="bg-gray-50/50 border-t border-gray-100">
-            {data.length > 0 && (
-              <TableRow>
-                <TableCell colSpan={2} className="font-bold text-gray-900 px-4 py-4">Page Totals</TableCell>
-                <TableCell className="text-center font-bold text-gray-900 px-4">{totals.total}</TableCell>
-                <TableCell className="text-center font-bold text-emerald-600 px-4">{totals.completed}</TableCell>
-                <TableCell className="text-center font-bold text-rose-600 px-4">{totals.rejected}</TableCell>
-                <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(totals.revenue)}</TableCell>
-                <TableCell className="text-right font-bold text-gray-900 px-4">{totals.points}</TableCell>
-                <TableCell colSpan={2}></TableCell>
-              </TableRow>
-            )}
-          </TableFooter>
-        </Table>
-      </div>
-
-      {pagination.total_pages > 1 && (
-        <div className="flex items-center justify-between px-2">
-          <p className="text-sm text-gray-500">
-            Showing Page {pagination.current_page} of {pagination.total_pages} ({pagination.total_records} records)
-          </p>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(pagination.current_page - 1)}
-              disabled={pagination.current_page === 1}
-              className="rounded-lg"
-            >
-              Prev
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(pagination.current_page + 1)}
-              disabled={pagination.current_page === pagination.total_pages}
-              className="rounded-lg"
-            >
-              Next
-            </Button>
-          </div>
+              ) : !data?.length ? (
+                <TableRow>
+                  <TableCell colSpan={9} className="text-center py-10 text-gray-500 bg-gray-50/50">
+                    No agent performance data found.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                data.map((row, i) => (
+                  <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
+                    <TableCell className="font-medium text-gray-900 px-4 py-3">
+                      <div className="flex flex-col">
+                        <span>{row.agent_name}</span>
+                        <span className="text-[11px] text-gray-400">{row.agent_email}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-gray-600 px-4">{row.assigned_location || "-"}</TableCell>
+                    <TableCell className="text-center font-medium px-4">{row.total_handled}</TableCell>
+                    <TableCell className="text-center text-emerald-600 font-medium px-4">{row.completed_count}</TableCell>
+                    <TableCell className="text-center text-rose-600 font-medium px-4">{row.rejected_count}</TableCell>
+                    <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(row.revenue_generated)}</TableCell>
+                    <TableCell className="text-right text-gray-600 px-4">{row.points_issued}</TableCell>
+                    <TableCell className="text-right font-medium text-emerald-600 px-4">{Number(row.completion_rate).toFixed(2)}%</TableCell>
+                    <TableCell className="text-right font-medium text-rose-600 px-4">{Number(row.rejection_rate).toFixed(2)}%</TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+            <TableFooter className="bg-gray-50/50 border-t border-gray-100">
+              {data.length > 0 && (
+                <TableRow>
+                  <TableCell colSpan={2} className="font-bold text-gray-900 px-4 py-4">Page Totals</TableCell>
+                  <TableCell className="text-center font-bold text-gray-900 px-4">{totals.total}</TableCell>
+                  <TableCell className="text-center font-bold text-emerald-600 px-4">{totals.completed}</TableCell>
+                  <TableCell className="text-center font-bold text-rose-600 px-4">{totals.rejected}</TableCell>
+                  <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(totals.revenue)}</TableCell>
+                  <TableCell className="text-right font-bold text-gray-900 px-4">{totals.points}</TableCell>
+                  <TableCell colSpan={2}></TableCell>
+                </TableRow>
+              )}
+            </TableFooter>
+          </Table>
         </div>
-      )}
+
+        {pagination.total_pages > 1 && (
+          <div className="flex items-center justify-between px-2">
+            <p className="text-sm text-gray-500">
+              Showing Page {pagination.current_page} of {pagination.total_pages} ({pagination.total_records} records)
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(pagination.current_page - 1)}
+                disabled={pagination.current_page === 1}
+                className="rounded-lg"
+              >
+                Prev
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(pagination.current_page + 1)}
+                disabled={pagination.current_page === pagination.total_pages}
+                className="rounded-lg"
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
-  </div>
   );
 }

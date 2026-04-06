@@ -74,8 +74,7 @@ export const PointTransactionColumns: ColumnDef<PointTransaction>[] = [
     accessorKey: "created_at",
     header: "Date",
     cell: ({ row }) => {
-      const date = new Date(row.getValue("created_at"));
-      return date ? formatDateLong(date) : "-";
+      return formatDateLong(row.getValue("created_at"));
     },
   }
 ];

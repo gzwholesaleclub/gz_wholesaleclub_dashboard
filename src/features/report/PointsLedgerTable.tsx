@@ -11,10 +11,11 @@ import { useAllPickupLocations } from "@/features/pickup_location/usePickupLocat
 import { supabase } from "@/lib/supabase";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { getStartOfMonth, getToday, formatDate as formatDateUtil, formatDateToISO } from "@/utils/date";
 
 export function PointsLedgerTable() {
-  const [startDate, setStartDate] = useState("2026-03-01");
-  const [endDate, setEndDate] = useState("2026-03-31");
+  const [startDate, setStartDate] = useState(getStartOfMonth());
+  const [endDate, setEndDate] = useState(getToday());
   const [activePreset, setActivePreset] = useState("custom");
   const [locationId, setLocationId] = useState<string | undefined>();
   const [transactionType, setTransactionType] = useState<string | undefined>();
@@ -47,7 +48,6 @@ export function PointsLedgerTable() {
   };
 
   const totals = data.reduce((acc, curr) => acc + curr.point, 0);
-  const formatDate = (iso: string) => new Date(iso).toLocaleDateString();
 
   const metrics = [
     { label: "Total transactions", value: (summary.total_transactions || 0).toLocaleString() },
@@ -81,15 +81,15 @@ export function PointsLedgerTable() {
         break;
     }
 
-    setStartDate(start.toISOString().split("T")[0]);
-    setEndDate(end.toISOString().split("T")[0]);
+    setStartDate(formatDateToISO(start));
+    setEndDate(formatDateToISO(end));
     setPage(1);
   };
 
   const handleExportPDF = async () => {
     try {
       setIsExporting(true);
-      
+
       const { data, error } = await supabase.rpc("get_points_report", {
         p_date_from: startDate || null,
         p_date_to: endDate || null,
@@ -100,28 +100,28 @@ export function PointsLedgerTable() {
       });
 
       if (error) throw error;
-      
+
       const exportData = data?.data || [];
       const exportSummary = data?.summary || {};
-      
+
       if (!exportData.length) {
         alert("No data available to export.");
         return;
       }
 
       const doc = new jsPDF();
-      
+
       // Title
       doc.setFontSize(16);
       doc.text("Points Ledger Report", 14, 15);
-      
+
       // Metadata (filters)
       doc.setFontSize(10);
       doc.setTextColor(100);
       doc.text(`Period: ${startDate} to ${endDate}`, 14, 25);
       if (locationId && locationId !== "all") doc.text(`Location: ${locations.find((l: any) => l.id === locationId)?.name || 'All'}`, 14, 30);
       if (transactionType && transactionType !== "all") doc.text(`Type: ${transactionType}`, 14, 35);
-      
+
       // Totals summary
       doc.setTextColor(0);
       doc.text(`Total Transactions: ${exportSummary.total_transactions || 0}`, 140, 25);
@@ -136,7 +136,7 @@ export function PointsLedgerTable() {
         row.point > 0 ? `+${row.point}` : row.point,
         row.related_order_number || "-",
         row.description,
-        new Date(row.created_at).toLocaleDateString()
+        formatDateUtil(row.created_at)
       ]);
 
       autoTable(doc, {
@@ -223,8 +223,8 @@ export function PointsLedgerTable() {
           </Select>
         </div>
 
-        <Button 
-          variant="outline" 
+        <Button
+          variant="outline"
           className="h-10 ml-auto rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
           onClick={handleExportPDF}
           disabled={isExporting}
@@ -245,11 +245,10 @@ export function PointsLedgerTable() {
           <div key={preset.id} className="flex items-center gap-3">
             <button
               onClick={() => handlePresetChange(preset.id)}
-              className={`text-[12px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${
-                activePreset === preset.id 
-                  ? "bg-gray-100 text-gray-900" 
+              className={`text-[12px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${activePreset === preset.id
+                  ? "bg-gray-100 text-gray-900"
                   : "text-gray-400 hover:text-gray-600 hover:bg-gray-50"
-              }`}
+                }`}
             >
               {preset.label}
             </button>
@@ -301,7 +300,7 @@ export function PointsLedgerTable() {
                     </TableCell>
                     <TableCell className="text-indigo-600 font-medium px-4">{row.related_order_number || "-"}</TableCell>
                     <TableCell className="text-gray-500 text-xs px-4 max-w-[200px] truncate">{row.description}</TableCell>
-                    <TableCell className="text-gray-600 px-4">{formatDate(row.created_at)}</TableCell>
+                    <TableCell className="text-gray-600 px-4">{formatDateUtil(row.created_at)}</TableCell>
                   </TableRow>
                 ))
               )}

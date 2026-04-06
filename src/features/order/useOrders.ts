@@ -15,7 +15,10 @@ import type {
 /* ------------------------------------------------- */
 type Order = Tables<"orders">;
 type OrderUpdate = TablesUpdate<"orders">;
-type OrderDetailView = Database["public"]["Views"]["order_details_view"]["Row"];
+export type OrderDetailView = Database["public"]["Views"]["order_details"]["Row"] & {
+  amount_paid_online: number | null;
+  cash_balance_due: number | null;
+};
 
 export type StripePayment = Tables<"stripe_payments">;
 
@@ -101,27 +104,39 @@ export function useOrder(id?: string | number, options?: object) {
         .single();
 
       if (error) throw error;
-      return data;
+
+      // 🔄 Also fetch missing fields from orders table
+      const { data: orderData } = await supabase
+        .from("orders")
+        .select("amount_paid_online, cash_balance_due")
+        .eq("id", id)
+        .single();
+
+      return {
+        ...data,
+        amount_paid_online: orderData?.amount_paid_online ?? 0,
+        cash_balance_due: orderData?.cash_balance_due ?? 0,
+      };
     },
     enabled: !!id,
     ...options,
   });
 }
 
-export function useOrderStripePayment(orderId?: string) {
+export function useOrderStripePayments(orderId?: string) {
   return useQuery({
-    queryKey: ["order_stripe_payment", orderId],
-    queryFn: async (): Promise<StripePayment | null> => {
-      if (!orderId) return null;
+    queryKey: ["order_stripe_payments", orderId],
+    queryFn: async (): Promise<StripePayment[]> => {
+      if (!orderId) return [];
 
       const { data, error } = await supabase
         .from("stripe_payments")
         .select("*")
         .eq("order_id", orderId)
-        .maybeSingle();
+        .order("created_at", { ascending: false });
 
       if (error) throw error;
-      return data;
+      return data ?? [];
     },
     enabled: !!orderId,
   });

@@ -26,6 +26,7 @@ import {
   useProductOffer,
   useUpdateProductOffer,
 } from "./useProductOffers";
+import { formatDateToISO } from "@/utils/date";
 
 const productOfferFormSchema = z
   .object({
@@ -92,10 +93,10 @@ export function ProductOfferForm({ id, children }: ProductOfferFormProps) {
         offer_type: offer.offer_type ?? "percentage",
         offer_value: offer.offer_value ?? undefined,
         start_date: offer.start_date
-          ? new Date(offer.start_date).toISOString().split("T")[0]
+          ? formatDateToISO(new Date(offer.start_date))
           : undefined,
         end_date: offer.end_date
-          ? new Date(offer.end_date).toISOString().split("T")[0]
+          ? formatDateToISO(new Date(offer.end_date))
           : undefined,
         is_active: offer.is_active ?? true,
       });
