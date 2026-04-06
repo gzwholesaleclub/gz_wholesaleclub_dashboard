@@ -1,42 +1,43 @@
 import { useParams, Link } from "react-router";
 import { SiteHeader } from "@/components/site-header";
-import { useOrder, useCancelOrder, useOrderStripePayment } from "@/features/order/useOrders";
+import { useOrder, useOrderStripePayments } from "@/features/order/useOrders";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useState } from "react";
+// import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+// import { useState } from "react";
 import {
   ArrowLeft,
   ShoppingCart,
-  X,
+  CreditCard,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateLong } from "@/utils/date";
 import { formatUSD } from "@/utils/currency";
-import { CreditCard, ExternalLink } from "lucide-react";
+import { StripePaymentTable } from "@/features/stripe_payments/StripePaymentTable";
+import { stripePaymentColumns } from "@/features/stripe_payments/stripePaymentColumns";
 
 const OrderDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const { data: order, isLoading, error } = useOrder(id);
-  const { data: stripePayment } = useOrderStripePayment(id);
-  const cancelOrder = useCancelOrder();
-  const [showCancelDialog, setShowCancelDialog] = useState(false);
+  const { data: stripePayments, isLoading: paymentsLoading } = useOrderStripePayments(id);
+  // const cancelOrder = useCancelOrder();
+  // const [showCancelDialog, setShowCancelDialog] = useState(false);
 
-  const handleCancelOrder = () => {
-    if (order && id) {
-      cancelOrder.mutate({
-        orderId: id
-      });
-    }
-  };
+  // const handleCancelOrder = () => {
+  //   if (order && id) {
+  //     cancelOrder.mutate({
+  //       orderId: id
+  //     });
+  //   }
+  // };
 
-  const handleConfirmCancel = () => {
-    handleCancelOrder();
-    setShowCancelDialog(false);
-  };
+  // const handleConfirmCancel = () => {
+  //   handleCancelOrder();
+  //   setShowCancelDialog(false);
+  // };
 
   // Check if order can be cancelled (only pending or confirmed orders)
-  const canCancelOrder = order?.status === 'pending' || order?.status === 'confirmed_by_agent';
+  // const canCancelOrder = order?.status === 'pending' || order?.status === 'confirmed_by_agent';
 
   if (isLoading) {
     return (
@@ -163,7 +164,7 @@ const OrderDetailPage = () => {
                     Back to Orders
                   </Link>
                 </Button>
-                {canCancelOrder && (
+                {/* {canCancelOrder && (
                   <Button
                     variant="destructive"
                     onClick={() => setShowCancelDialog(true)}
@@ -172,7 +173,7 @@ const OrderDetailPage = () => {
                     <X className="h-4 w-4 mr-2" />
                     {cancelOrder.isPending ? "Cancelling..." : "Cancel Order"}
                   </Button>
-                )}
+                )} */}
               </div>
 
               <div className="space-y-8">
@@ -235,6 +236,16 @@ const OrderDetailPage = () => {
                             {formatDateLong(order.created_at || "")}
                           </dd>
                         </div>
+                        {order.status === 'rejected' && order.rejected_reason && (
+                          <div className="sm:col-span-2">
+                            <dt className="text-sm font-medium text-red-600 flex items-center gap-2">
+                              Reject Reason
+                            </dt>
+                            <dd className="mt-1 p-3 bg-red-50 border border-red-100 rounded-lg text-sm text-red-900">
+                              {order.rejected_reason}
+                            </dd>
+                          </div>
+                        )}
                       </dl>
                     </div>
 
@@ -340,63 +351,99 @@ const OrderDetailPage = () => {
                         </dl>
                       </div>
                     </div>
+
+                    {/* Payment Summary Subsection */}
+                    <div>
+                      <h3 className="text-lg font-medium text-gray-900 mb-4 pb-2 border-b border-gray-200">Payment Summary</h3>
+                      <div className="bg-indigo-50 rounded-lg p-4 border border-indigo-100">
+                        <dl className="space-y-3">
+                          {order.payment_method === 'points' && (
+                            <div className="flex justify-between items-center py-2 border-b border-indigo-200/50">
+                              <dt className="text-sm text-indigo-600 font-medium">Points Redeemed</dt>
+                              <dd className="text-sm font-bold text-indigo-900">
+                                {order.total_points_redeemed?.toLocaleString() || "0"} pts 
+                                <span className="ml-1 text-xs font-normal text-indigo-500">
+                                  ({formatUSD((order.total_points_redeemed || 0) / 100)})
+                                </span>
+                              </dd>
+                            </div>
+                          )}
+
+                          {order.payment_method === 'card' && (
+                            <div className="flex justify-between items-center py-2 border-b border-indigo-200/50">
+                              <dt className="text-sm text-indigo-600 font-medium">Amount Paid Online</dt>
+                              <dd className="text-sm font-bold text-indigo-900">
+                                {formatUSD(order.amount_paid_online || 0)}
+                              </dd>
+                            </div>
+                          )}
+
+                          {order.cash_balance_due !== 0 && (
+                            <div className="flex justify-between items-center py-2">
+                              <dt className={`text-sm font-medium ${order.cash_balance_due! > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                {order.status === 'completed' 
+                                  ? (order.cash_balance_due! > 0 ? 'Extra received cash' : 'Refunded to customer')
+                                  : (order.cash_balance_due! > 0 ? 'Amount to be paid at pickup location' : 'To be refunded at pickup location')
+                                }
+                              </dt>
+                              <dd className={`text-sm font-bold ${order.cash_balance_due! > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                                {formatUSD(Math.abs(order.cash_balance_due || 0))}
+                              </dd>
+                            </div>
+                          )}
+
+                          {order.cash_balance_due === 0 && (
+                            <div className="flex justify-between items-center py-2">
+                              <dt className="text-sm text-indigo-600 font-medium">Balance Status</dt>
+                              <dd className="text-sm font-bold text-indigo-900">Settled</dd>
+                            </div>
+                          )}
+
+                          <div className="flex justify-between items-center py-3 border-t border-indigo-200 mt-2">
+                            <dt className="text-base font-semibold text-indigo-900">Total Payment Value</dt>
+                            <dd className="text-base font-bold text-indigo-900">
+                              {order.total_amount ? formatUSD(order.total_amount) : '$0.00'}
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+                    </div>
                   </div>
                 </section>
 
-                {/* Stripe Payment Detail Subsection (If applicable) */}
-                {stripePayment && (
-                  <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-                    <div className="px-6 py-4 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <CreditCard className="h-5 w-5 text-gray-600" />
-                        <h3 className="text-lg font-medium text-gray-900">Online Payment Details</h3>
+                {/* Stripe Payment History Section */}
+                <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-cyan-50 to-blue-50">
+                    <div className="flex items-center">
+                      <div className="bg-cyan-100 rounded-lg p-3 mr-4">
+                        <CreditCard className="h-6 w-6 text-cyan-600" />
                       </div>
-                      <Badge className={
-                        stripePayment.status === 'success' ? 'bg-green-100 text-green-800' :
-                          stripePayment.status === 'failed' ? 'bg-red-100 text-red-800' :
-                            stripePayment.status === 'processing' ? 'bg-yellow-100 text-yellow-800' :
-                              stripePayment.status === 'requires_action' ? 'bg-orange-100 text-orange-800' :
-                                stripePayment.status === 'refunded' ? 'bg-purple-100 text-purple-800' :
-                                  stripePayment.status === 'canceled' ? 'bg-gray-100 text-gray-800' :
-                                    'bg-blue-100 text-blue-800'
-                      }>
-                        {(stripePayment.status || 'unknown').toUpperCase().replace('_', ' ')}
-                      </Badge>
+                      <div>
+                        <h2 className="text-xl font-semibold text-gray-900">
+                          Payment History
+                        </h2>
+                        <p className="mt-1 text-sm text-gray-600">
+                          View all Stripe transactions for this order
+                        </p>
+                      </div>
                     </div>
-                    <div className="px-6 py-5">
-                      <dl className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                        <div>
-                          <dt className="text-sm font-medium text-gray-500">Stripe Payment Intent ID</dt>
-                          <dd className="mt-1 text-sm text-gray-900 font-mono flex items-center gap-2">
-                            {stripePayment.stripe_payment_intent_id}
-                            <a
-                              href={`https://dashboard.stripe.com/payments/${stripePayment.stripe_payment_intent_id}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-blue-600 hover:text-blue-800"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-sm font-medium text-gray-500">Amount Paid Online</dt>
-                          <dd className="mt-1 text-sm font-bold text-gray-900">
-                            {formatUSD(stripePayment.amount)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-sm font-medium text-gray-500">Payment Date</dt>
-                          <dd className="mt-1 text-sm text-gray-900">
-                            {stripePayment.created_at ? formatDateLong(stripePayment.created_at) : '-'}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                  </section>
-                )}
+                  </div>
 
-                <ConfirmDialog
+                  <div className="px-6 py-6">
+                    <div className="space-y-4">
+                      <StripePaymentTable
+                        columns={stripePaymentColumns.filter((col: any) => 
+                          col.accessorKey !== "profiles.full_name" && 
+                          col.accessorKey !== "order.order_number"
+                        )}
+                        data={stripePayments || []}
+                        isLoading={paymentsLoading}
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                {/* <ConfirmDialog
                   open={showCancelDialog}
                   onOpenChange={setShowCancelDialog}
                   title="Cancel Order"
@@ -405,7 +452,7 @@ const OrderDetailPage = () => {
                   cancelText="Keep Order"
                   onConfirm={handleConfirmCancel}
                   variant="destructive"
-                />
+                /> */}
               </div>
             </div>
           </div>

@@ -8,10 +8,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Download, Calendar } from "lucide-react";
 import { useMembershipReport } from "./useReports";
+import { getStartOfMonth, getToday } from "@/utils/date";
 
 export function MembershipReportTable() {
-  const [startDate, setStartDate] = useState("2026-03-01");
-  const [endDate, setEndDate] = useState("2026-03-31");
+  const [startDate, setStartDate] = useState(getStartOfMonth());
+  const [endDate, setEndDate] = useState(getToday());
   const [membershipType, setMembershipType] = useState<string | undefined>();
   const [membershipStatus, setMembershipStatus] = useState<string | undefined>();
   const [page, setPage] = useState(1);

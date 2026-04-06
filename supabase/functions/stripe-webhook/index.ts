@@ -38,6 +38,7 @@ Deno.serve(async (req)=>{
     stripe_event_id: event.id,
     event_type: event.type,
     user_id: supabaseUserId,
+    stripe_payment_intent_id: pi.id,
     payload: pi,
     status: 'processing'
   });

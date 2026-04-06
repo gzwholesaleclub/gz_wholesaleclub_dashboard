@@ -12,11 +12,11 @@ import { useAllPickupLocations } from "@/features/pickup_location/usePickupLocat
 import { supabase } from "@/lib/supabase";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { formatDate } from "@/utils/date";
+import { formatDate, getStartOfMonth, getToday, formatDateToISO } from "@/utils/date";
 
 export function SalesReportTable() {
-  const [startDate, setStartDate] = useState("2026-03-01");
-  const [endDate, setEndDate] = useState("2026-03-31");
+  const [startDate, setStartDate] = useState(getStartOfMonth());
+  const [endDate, setEndDate] = useState(getToday());
   const [activePreset, setActivePreset] = useState("custom");
   const [locationId, setLocationId] = useState<string | undefined>();
   const [status, setStatus] = useState<string | undefined>();
@@ -64,8 +64,8 @@ export function SalesReportTable() {
         break;
     }
 
-    setStartDate(start.toISOString().split("T")[0]);
-    setEndDate(end.toISOString().split("T")[0]);
+    setStartDate(formatDateToISO(start));
+    setEndDate(formatDateToISO(end));
     setPage(1);
   };
 
@@ -94,7 +94,7 @@ export function SalesReportTable() {
   const handleExportPDF = async () => {
     try {
       setIsExporting(true);
-      
+
       const { data, error } = await supabase.rpc("get_sales_report", {
         p_date_from: startDate || null,
         p_date_to: endDate || null,
@@ -106,28 +106,28 @@ export function SalesReportTable() {
       });
 
       if (error) throw error;
-      
+
       const exportData = data?.data || [];
       const exportSummary = data?.summary || {};
-      
+
       if (!exportData.length) {
         alert("No data available to export.");
         return;
       }
 
       const doc = new jsPDF();
-      
+
       // Title
       doc.setFontSize(16);
       doc.text("Sales Report", 14, 15);
-      
+
       // Metadata (filters)
       doc.setFontSize(10);
       doc.setTextColor(100);
       doc.text(`Period: ${startDate} to ${endDate}`, 14, 25);
       if (locationId) doc.text(`Location: ${locations.find((l: any) => l.id === locationId)?.name || 'All'}`, 14, 30);
       if (status) doc.text(`Status: ${status}`, 14, 35);
-      
+
       // Totals summary
       doc.setTextColor(0);
       doc.text(`Total Orders: ${exportSummary.total_orders || 0}`, 140, 25);
@@ -188,7 +188,7 @@ export function SalesReportTable() {
 
       {/* Sales Report Filters */}
       <div className="flex flex-wrap items-end gap-4 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-        
+
         <div className="flex items-center gap-3">
           <div className="flex flex-col gap-1.5">
             <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest px-1">From</span>
@@ -252,9 +252,9 @@ export function SalesReportTable() {
           </Select>
         </div>
 
-        <Button 
-          variant="outline" 
-          className="h-10 ml-auto rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700" 
+        <Button
+          variant="outline"
+          className="h-10 ml-auto rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
           onClick={handleExportPDF}
           disabled={isExporting}
         >
@@ -274,11 +274,10 @@ export function SalesReportTable() {
           <div key={preset.id} className="flex items-center gap-3">
             <button
               onClick={() => handlePresetChange(preset.id)}
-              className={`text-[12px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${
-                activePreset === preset.id 
-                  ? "bg-gray-100 text-gray-900" 
+              className={`text-[12px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${activePreset === preset.id
+                  ? "bg-gray-100 text-gray-900"
                   : "text-gray-400 hover:text-gray-600 hover:bg-gray-50"
-              }`}
+                }`}
             >
               {preset.label}
             </button>
@@ -288,102 +287,102 @@ export function SalesReportTable() {
       </div>
 
       <div className="space-y-4">
-      <div className="rounded-xl border border-gray-100 overflow-hidden bg-white shadow-sm">
-        <Table>
-          <TableHeader className="bg-gray-50/50">
-            <TableRow>
-              <TableHead className="font-bold text-gray-900 px-4 py-3">Order #</TableHead>
-              <TableHead className="font-bold text-gray-900 px-4">Date</TableHead>
-              <TableHead className="font-bold text-gray-900 px-4">Customer</TableHead>
-              <TableHead className="font-bold text-gray-900 px-4">Location</TableHead>
-              {/* <TableHead className="font-bold text-gray-900 px-4 text-emerald-600">Processed By</TableHead> */}
-              <TableHead className="font-bold text-gray-900 px-4">Payment</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Subtotal</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Tax</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Total</TableHead>
-              {/* <TableHead className="font-bold text-gray-900 text-right px-4">Pts Redeemed</TableHead> */}
-              <TableHead className="font-bold text-gray-900 px-4">Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
+        <div className="rounded-xl border border-gray-100 overflow-hidden bg-white shadow-sm">
+          <Table>
+            <TableHeader className="bg-gray-50/50">
               <TableRow>
-                <TableCell colSpan={10} className="text-center py-10 text-gray-500">
-                  Loading sales report...
-                </TableCell>
+                <TableHead className="font-bold text-gray-900 px-4 py-3">Order #</TableHead>
+                <TableHead className="font-bold text-gray-900 px-4">Date</TableHead>
+                <TableHead className="font-bold text-gray-900 px-4">Customer</TableHead>
+                <TableHead className="font-bold text-gray-900 px-4">Location</TableHead>
+                {/* <TableHead className="font-bold text-gray-900 px-4 text-emerald-600">Processed By</TableHead> */}
+                <TableHead className="font-bold text-gray-900 px-4">Payment</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Subtotal</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Tax</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Total</TableHead>
+                {/* <TableHead className="font-bold text-gray-900 text-right px-4">Pts Redeemed</TableHead> */}
+                <TableHead className="font-bold text-gray-900 px-4">Status</TableHead>
               </TableRow>
-            ) : error ? (
-              <TableRow>
-                <TableCell colSpan={10} className="text-center py-10 text-rose-500 font-bold bg-rose-50">
-                  Error loading report: {(error as Error).message}
-                </TableCell>
-              </TableRow>
-            ) : !data?.length ? (
-              <TableRow>
-                <TableCell colSpan={10} className="text-center py-10 text-gray-500 bg-gray-50/50">
-                  No sales data found for this period.
-                </TableCell>
-              </TableRow>
-            ) : (
-              data.map((row, i) => (
-                <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
-                  <TableCell className="font-medium text-gray-900 px-4 py-3">{row.order_number}</TableCell>
-                <TableCell className="text-gray-600 px-4">{formatDate(row.created_at)}</TableCell>
-                <TableCell className="text-gray-700 px-4">{row.customer_name}</TableCell>
-                <TableCell className="text-gray-600 px-4">{row.location_name}</TableCell>
-                {/* <TableCell className="px-4">
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableRow>
+                  <TableCell colSpan={10} className="text-center py-10 text-gray-500">
+                    Loading sales report...
+                  </TableCell>
+                </TableRow>
+              ) : error ? (
+                <TableRow>
+                  <TableCell colSpan={10} className="text-center py-10 text-rose-500 font-bold bg-rose-50">
+                    Error loading report: {(error as Error).message}
+                  </TableCell>
+                </TableRow>
+              ) : !data?.length ? (
+                <TableRow>
+                  <TableCell colSpan={10} className="text-center py-10 text-gray-500 bg-gray-50/50">
+                    No sales data found for this period.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                data.map((row, i) => (
+                  <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
+                    <TableCell className="font-medium text-gray-900 px-4 py-3">{row.order_number}</TableCell>
+                    <TableCell className="text-gray-600 px-4">{formatDate(row.created_at)}</TableCell>
+                    <TableCell className="text-gray-700 px-4">{row.customer_name}</TableCell>
+                    <TableCell className="text-gray-600 px-4">{row.location_name}</TableCell>
+                    {/* <TableCell className="px-4">
                   <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
                     {row.processed_by_agent || "Automated"}
                   </span>
                 </TableCell> */}
-                <TableCell className="px-4">{getPaymentBadge(row.payment_method)}</TableCell>
-                <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.subtotal_amount)}</TableCell>
-                <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.tax_amount)}</TableCell>
-                <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(row.total_amount)}</TableCell>
-                {/* <TableCell className="text-right text-gray-600 px-4">{row.total_points_redeemed || "-"}</TableCell> */}
-                <TableCell className="px-4">{getStatusBadge(row.status)}</TableCell>
-              </TableRow>
-            ))
-          )}
-          </TableBody>
-          <TableFooter className="bg-gray-50/50 border-t border-gray-100">
-            {data.length > 0 && (
-              <TableRow>
-                <TableCell colSpan={5} className="font-bold text-gray-900 px-4 py-4">Page Totals ({data.length} orders)</TableCell>
+                    <TableCell className="px-4">{getPaymentBadge(row.payment_method)}</TableCell>
+                    <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.subtotal_amount)}</TableCell>
+                    <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.tax_amount)}</TableCell>
+                    <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(row.total_amount)}</TableCell>
+                    {/* <TableCell className="text-right text-gray-600 px-4">{row.total_points_redeemed || "-"}</TableCell> */}
+                    <TableCell className="px-4">{getStatusBadge(row.status)}</TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+            <TableFooter className="bg-gray-50/50 border-t border-gray-100">
+              {data.length > 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} className="font-bold text-gray-900 px-4 py-4">Page Totals ({data.length} orders)</TableCell>
 
-              </TableRow>
-            )}
-          </TableFooter>
-        </Table>
-      </div>
-
-      {pagination.total_pages > 1 && (
-        <div className="flex items-center justify-between px-2">
-          <p className="text-sm text-gray-500">
-            Showing Page {pagination.current_page} of {pagination.total_pages} ({pagination.total_records} records)
-          </p>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(pagination.current_page - 1)}
-              disabled={pagination.current_page === 1}
-              className="rounded-lg"
-            >
-              Prev
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(pagination.current_page + 1)}
-              disabled={pagination.current_page === pagination.total_pages}
-              className="rounded-lg"
-            >
-              Next
-            </Button>
-          </div>
+                </TableRow>
+              )}
+            </TableFooter>
+          </Table>
         </div>
-      )}
+
+        {pagination.total_pages > 1 && (
+          <div className="flex items-center justify-between px-2">
+            <p className="text-sm text-gray-500">
+              Showing Page {pagination.current_page} of {pagination.total_pages} ({pagination.total_records} records)
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(pagination.current_page - 1)}
+                disabled={pagination.current_page === 1}
+                className="rounded-lg"
+              >
+                Prev
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(pagination.current_page + 1)}
+                disabled={pagination.current_page === pagination.total_pages}
+                className="rounded-lg"
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

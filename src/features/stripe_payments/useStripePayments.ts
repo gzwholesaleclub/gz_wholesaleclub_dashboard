@@ -19,10 +19,11 @@ export function useStripePayments() {
 
   const search = searchParams.get("search");
   const status = searchParams.get("status");
+  const payment_type = searchParams.get("payment_type");
   const page = Number(searchParams.get("page") ?? 1);
 
   return useQuery({
-    queryKey: ["stripe_payments", page, PAGE_SIZE, search, status],
+    queryKey: ["stripe_payments", page, PAGE_SIZE, search, status, payment_type],
     queryFn: async (): Promise<{ data: StripePayment[]; totalCount: number }> => {
       let query = supabase
         .from("stripe_payments")
@@ -32,8 +33,12 @@ export function useStripePayments() {
         query = query.eq("status", status);
       }
 
+      if (payment_type && payment_type !== "all") {
+        query = query.eq("payment_type", payment_type);
+      }
+
       if (search) {
-        query = query.or(`stripe_payment_intent_id.ilike.%${search}%,profiles.full_name.ilike.%${search}%,profiles.email.ilike.%${search}%`);
+        query = query.or(`stripe_payment_intent_id.ilike.%${search}%`);
       }
 
       query = query.order("created_at", { ascending: false });

@@ -61,8 +61,7 @@ export const ReferralColumns: ColumnDef<Referral>[] = [
     accessorKey: "created_at",
     header: "Date",
     cell: ({ row }) => {
-      const date = new Date(row.getValue("created_at"));
-      return formatDateLong(date)
+      return formatDateLong(row.getValue("created_at"));
     },
   },
 ];

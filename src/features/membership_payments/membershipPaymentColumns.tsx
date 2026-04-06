@@ -2,17 +2,31 @@ import { type ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
 import { type MembershipPayment } from "./useMembershipPayments";
 import { formatDateLong } from "@/utils/date";
-import { Check, X } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { formatUSD } from "@/utils/currency";
 
 
 export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
   {
+    id: "expander",
+    header: () => null,
+    cell: ({ row }) => {
+      return (
+        <div className="flex items-center justify-center">
+          {row.getIsExpanded() ? (
+            <ChevronDown className="h-4 w-4 text-gray-500" />
+          ) : (
+            <ChevronRight className="h-4 w-4 text-gray-500" />
+          )}
+        </div>
+      );
+    },
+  },
+  {
     accessorKey: "created_at",
     header: "Date",
     cell: ({ row }) => {
-      const date = new Date(row.getValue("created_at"));
-      return date ? formatDateLong(date) : "-";
+      return formatDateLong(row.getValue("created_at"));
     },
   },
   {
@@ -71,8 +85,8 @@ export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
       if (!from || !to) return "-";
       return (
         <div className="flex flex-col text-xs">
-          <span>From: {formatDateLong(new Date(from))}</span>
-          <span>To: {formatDateLong(new Date(to))}</span>
+          <span>From: {formatDateLong(from)}</span>
+          <span>To: {formatDateLong(to)}</span>
         </div>
       );
     },
@@ -93,24 +107,24 @@ export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
       );
     },
   },
-  {
-    accessorKey: "auto_renew",
-    header: "Auto Renew",
-    cell: ({ row }) => {
-      const autoRenew = row.getValue("auto_renew") as boolean;
-      return autoRenew ? (
-        <div className="flex items-center justify-start">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-green-100">
-            <Check className="h-5 w-5 text-green-600" />
-          </div>
-        </div>
-      ) : (
-        <div className="flex items-center justify-start">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-red-100">
-            <X className="h-5 w-5 text-red-600" />
-          </div>
-        </div>
-      );
-    },
-  },
+  // {
+  //   accessorKey: "auto_renew",
+  //   header: "Auto Renew",
+  //   cell: ({ row }) => {
+  //     const autoRenew = row.getValue("auto_renew") as boolean;
+  //     return autoRenew ? (
+  //       <div className="flex items-center justify-start">
+  //         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-green-100">
+  //           <Check className="h-5 w-5 text-green-600" />
+  //         </div>
+  //       </div>
+  //     ) : (
+  //       <div className="flex items-center justify-start">
+  //         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-red-100">
+  //           <X className="h-5 w-5 text-red-600" />
+  //         </div>
+  //       </div>
+  //     );
+  //   },
+  // },
 ];

@@ -13,7 +13,7 @@ export function WebhookLogTableToolbar({ onRefetch, isLoading = false }: Webhook
   return (
     <div className="flex items-center gap-2 mb-4">
       <Input
-        placeholder="Search event types or IDs..."
+        placeholder="Search event types or Intent IDs..."
         defaultValue={params.get("search") ?? ""}
         onChange={(e) => {
           const value = e.target.value;

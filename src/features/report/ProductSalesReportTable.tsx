@@ -12,10 +12,11 @@ import { useAllBrands } from "@/features/brand/useBrands";
 import { supabase } from "@/lib/supabase";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { getStartOfMonth, getToday, formatDateToISO } from "@/utils/date";
 
 export function ProductSalesReportTable() {
-  const [startDate, setStartDate] = useState("2026-03-01");
-  const [endDate, setEndDate] = useState("2026-03-31");
+  const [startDate, setStartDate] = useState(getStartOfMonth());
+  const [endDate, setEndDate] = useState(getToday());
   const [activePreset, setActivePreset] = useState("custom");
   const [categoryId, setCategoryId] = useState<string | undefined>();
   const [brandId, setBrandId] = useState<string | undefined>();
@@ -75,15 +76,15 @@ export function ProductSalesReportTable() {
         break;
     }
 
-    setStartDate(start.toISOString().split("T")[0]);
-    setEndDate(end.toISOString().split("T")[0]);
+    setStartDate(formatDateToISO(start));
+    setEndDate(formatDateToISO(end));
     setPage(1);
   };
 
   const handleExportPDF = async () => {
     try {
       setIsExporting(true);
-      
+
       const { data, error } = await supabase.rpc("get_product_report", {
         p_date_from: startDate || null,
         p_date_to: endDate || null,
@@ -94,28 +95,28 @@ export function ProductSalesReportTable() {
       });
 
       if (error) throw error;
-      
+
       const exportData = data?.data || [];
       const exportSummary = data?.summary || {};
-      
+
       if (!exportData.length) {
         alert("No data available to export.");
         return;
       }
 
       const doc = new jsPDF();
-      
+
       // Title
       doc.setFontSize(16);
       doc.text("Product Sales Report", 14, 15);
-      
+
       // Metadata (filters)
       doc.setFontSize(10);
       doc.setTextColor(100);
       doc.text(`Period: ${startDate} to ${endDate}`, 14, 25);
       if (categoryId && categoryId !== "all") doc.text(`Category: ${categories.find((c: any) => c.id === categoryId)?.name_en || 'All'}`, 14, 30);
       if (brandId && brandId !== "all") doc.text(`Brand: ${brands.find((b: any) => b.id === brandId)?.name_en || 'All'}`, 14, 35);
-      
+
       // Totals summary
       doc.setTextColor(0);
       doc.text(`Total Products: ${exportSummary.total_products_count || 0}`, 140, 25);
@@ -218,8 +219,8 @@ export function ProductSalesReportTable() {
           </Select>
         </div>
 
-        <Button 
-          variant="outline" 
+        <Button
+          variant="outline"
           className="h-10 ml-auto rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
           onClick={handleExportPDF}
           disabled={isExporting}
@@ -240,11 +241,10 @@ export function ProductSalesReportTable() {
           <div key={preset.id} className="flex items-center gap-3">
             <button
               onClick={() => handlePresetChange(preset.id)}
-              className={`text-[12px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${
-                activePreset === preset.id 
-                  ? "bg-gray-100 text-gray-900" 
+              className={`text-[12px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${activePreset === preset.id
+                  ? "bg-gray-100 text-gray-900"
                   : "text-gray-400 hover:text-gray-600 hover:bg-gray-50"
-              }`}
+                }`}
             >
               {preset.label}
             </button>
@@ -254,102 +254,102 @@ export function ProductSalesReportTable() {
       </div>
 
       <div className="space-y-4">
-      <div className="rounded-xl border border-gray-100 overflow-hidden bg-white shadow-sm">
-        <Table>
-          <TableHeader className="bg-gray-50/50">
-            <TableRow>
-              <TableHead className="font-bold text-gray-900 px-4 py-3">Product Name</TableHead>
-              <TableHead className="font-bold text-gray-900 px-4">Category</TableHead>
-              <TableHead className="font-bold text-gray-900 px-4">Brand</TableHead>
-              <TableHead className="font-bold text-gray-900 text-center px-4">Sold</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Base Price</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Tax Col.</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Revenue</TableHead>
-              <TableHead className="font-bold text-gray-900 text-right px-4">Points</TableHead>
-              <TableHead className="font-bold text-gray-900 text-center px-4">Stock</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
+        <div className="rounded-xl border border-gray-100 overflow-hidden bg-white shadow-sm">
+          <Table>
+            <TableHeader className="bg-gray-50/50">
               <TableRow>
-                <TableCell colSpan={9} className="text-center py-10 text-gray-500">
-                  Loading product report...
-                </TableCell>
+                <TableHead className="font-bold text-gray-900 px-4 py-3">Product Name</TableHead>
+                <TableHead className="font-bold text-gray-900 px-4">Category</TableHead>
+                <TableHead className="font-bold text-gray-900 px-4">Brand</TableHead>
+                <TableHead className="font-bold text-gray-900 text-center px-4">Sold</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Base Price</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Tax Col.</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Revenue</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Points</TableHead>
+                <TableHead className="font-bold text-gray-900 text-center px-4">Stock</TableHead>
               </TableRow>
-            ) : !data?.length ? (
-              <TableRow>
-                <TableCell colSpan={9} className="text-center py-10 text-gray-500 bg-gray-50/50">
-                  No product sales data found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              data.map((row, i) => (
-                <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
-                  <TableCell className="font-medium text-gray-900 px-4 py-3">
-                    <div className="flex flex-col">
-                      <span>{row.product_name}</span>
-                      <span className="text-[11px] text-gray-400">{row.quantity_label || "-"}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-gray-600 px-4">{row.category_name}</TableCell>
-                  <TableCell className="text-gray-600 px-4">{row.brand_name || "-"}</TableCell>
-                  <TableCell className="text-center font-medium px-4">{row.units_sold}</TableCell>
-                  <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.current_base_price)}</TableCell>
-                  <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.tax_collected)}</TableCell>
-                  <TableCell className="text-right font-bold text-emerald-600 px-4">{formatUSD(row.revenue)}</TableCell>
-                  <TableCell className="text-right text-indigo-600 font-medium px-4">{row.points_issued}</TableCell>
-                  <TableCell className="text-center px-4">
-                    <span className={row.stock_remaining < 20 ? "text-rose-600 font-bold" : "text-gray-700"}>
-                      {row.stock_remaining}
-                    </span>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableRow>
+                  <TableCell colSpan={9} className="text-center py-10 text-gray-500">
+                    Loading product report...
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-          <TableFooter className="bg-gray-50/50 border-t border-gray-100">
-            {data.length > 0 && (
-              <TableRow>
-                <TableCell colSpan={3} className="font-bold text-gray-900 px-4 py-4">Page Totals</TableCell>
-                <TableCell className="text-center font-bold text-gray-900 px-4">{totals.units}</TableCell>
-                <TableCell colSpan={1}></TableCell>
-                <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(totals.tax)}</TableCell>
-                <TableCell className="text-right font-bold text-emerald-600 px-4">{formatUSD(totals.revenue)}</TableCell>
-                <TableCell colSpan={2}></TableCell>
-              </TableRow>
-            )}
-          </TableFooter>
-        </Table>
-      </div>
-
-      {pagination.total_pages > 1 && (
-        <div className="flex items-center justify-between px-2">
-          <p className="text-sm text-gray-500">
-            Showing Page {pagination.current_page} of {pagination.total_pages} ({pagination.total_records} records)
-          </p>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(pagination.current_page - 1)}
-              disabled={pagination.current_page === 1}
-              className="rounded-lg"
-            >
-              Prev
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPage(pagination.current_page + 1)}
-              disabled={pagination.current_page === pagination.total_pages}
-              className="rounded-lg"
-            >
-              Next
-            </Button>
-          </div>
+              ) : !data?.length ? (
+                <TableRow>
+                  <TableCell colSpan={9} className="text-center py-10 text-gray-500 bg-gray-50/50">
+                    No product sales data found.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                data.map((row, i) => (
+                  <TableRow key={i} className="hover:bg-gray-50/50 transition-colors">
+                    <TableCell className="font-medium text-gray-900 px-4 py-3">
+                      <div className="flex flex-col">
+                        <span>{row.product_name}</span>
+                        <span className="text-[11px] text-gray-400">{row.quantity_label || "-"}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-gray-600 px-4">{row.category_name}</TableCell>
+                    <TableCell className="text-gray-600 px-4">{row.brand_name || "-"}</TableCell>
+                    <TableCell className="text-center font-medium px-4">{row.units_sold}</TableCell>
+                    <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.current_base_price)}</TableCell>
+                    <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.tax_collected)}</TableCell>
+                    <TableCell className="text-right font-bold text-emerald-600 px-4">{formatUSD(row.revenue)}</TableCell>
+                    <TableCell className="text-right text-indigo-600 font-medium px-4">{row.points_issued}</TableCell>
+                    <TableCell className="text-center px-4">
+                      <span className={row.stock_remaining < 20 ? "text-rose-600 font-bold" : "text-gray-700"}>
+                        {row.stock_remaining}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+            <TableFooter className="bg-gray-50/50 border-t border-gray-100">
+              {data.length > 0 && (
+                <TableRow>
+                  <TableCell colSpan={3} className="font-bold text-gray-900 px-4 py-4">Page Totals</TableCell>
+                  <TableCell className="text-center font-bold text-gray-900 px-4">{totals.units}</TableCell>
+                  <TableCell colSpan={1}></TableCell>
+                  <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(totals.tax)}</TableCell>
+                  <TableCell className="text-right font-bold text-emerald-600 px-4">{formatUSD(totals.revenue)}</TableCell>
+                  <TableCell colSpan={2}></TableCell>
+                </TableRow>
+              )}
+            </TableFooter>
+          </Table>
         </div>
-      )}
+
+        {pagination.total_pages > 1 && (
+          <div className="flex items-center justify-between px-2">
+            <p className="text-sm text-gray-500">
+              Showing Page {pagination.current_page} of {pagination.total_pages} ({pagination.total_records} records)
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(pagination.current_page - 1)}
+                disabled={pagination.current_page === 1}
+                className="rounded-lg"
+              >
+                Prev
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(pagination.current_page + 1)}
+                disabled={pagination.current_page === pagination.total_pages}
+                className="rounded-lg"
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
-  </div>
   );
 }
