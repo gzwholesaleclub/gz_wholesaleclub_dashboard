@@ -6,9 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Download, Calendar } from "lucide-react";
+import { Download, Calendar, Loader2 } from "lucide-react";
 import { useMembershipReport } from "./useReports";
-import { getStartOfMonth, getToday } from "@/utils/date";
+import { getStartOfMonth, getToday, formatDate as formatDateUtil } from "@/utils/date";
+import { supabase } from "@/lib/supabase";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+import { exportToExcel } from "@/utils/excel";
 
 export function MembershipReportTable() {
   const [startDate, setStartDate] = useState(getStartOfMonth());
@@ -16,6 +20,8 @@ export function MembershipReportTable() {
   const [membershipType, setMembershipType] = useState<string | undefined>();
   const [membershipStatus, setMembershipStatus] = useState<string | undefined>();
   const [page, setPage] = useState(1);
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   const pageSize = 20;
 
   const { data: reportData, isLoading } = useMembershipReport({
@@ -66,7 +72,121 @@ export function MembershipReportTable() {
     { label: "Expired / cancelled", value: (summary.expired_members || 0) + (summary.cancelled_members || 0) },
   ];
 
-  const handleExport = () => alert("Exporting Membership Report...");
+  const handleExportPDF = async () => {
+    try {
+      setIsExportingPDF(true);
+
+      const { data, error } = await supabase.rpc("get_membership_report", {
+        p_interval: "daily",
+        p_date_from: startDate || null,
+        p_date_to: endDate || null,
+        p_membership_type: membershipType || null,
+        p_membership_status: membershipStatus || null,
+        p_page: 1,
+        p_page_size: 999999,
+      });
+
+      if (error) throw error;
+
+      const exportData = data?.data || [];
+      const exportSummary = data?.summary || {};
+
+      if (!exportData.length) {
+        alert("No data available to export.");
+        return;
+      }
+
+      const doc = new jsPDF();
+
+      // Title
+      doc.setFontSize(16);
+      doc.text("Membership Report", 14, 15);
+
+      // Metadata (filters)
+      doc.setFontSize(10);
+      doc.setTextColor(100);
+      doc.text(`Period: ${startDate} to ${endDate}`, 14, 25);
+      if (membershipType) doc.text(`Type: ${membershipType}`, 14, 30);
+      if (membershipStatus) doc.text(`Status: ${membershipStatus}`, 14, 35);
+
+      // Totals summary
+      doc.setTextColor(0);
+      doc.text(`Active Members: ${exportSummary.active_members || 0}`, 140, 25);
+      doc.text(`Revenue: $${(exportSummary.total_membership_revenue || 0).toFixed(2)}`, 140, 30);
+
+      const tableData = exportData.map((row: any) => [
+        row.membership_id,
+        row.full_name,
+        row.location_name || "-",
+        row.membership_type,
+        row.membership_status,
+        row.membership_end_date ? formatDateUtil(row.membership_end_date) : "-",
+        `$${(row.total_membership_paid || 0).toFixed(2)}`,
+        row.total_orders,
+        `$${(row.total_spent || 0).toFixed(2)}`,
+      ]);
+
+      autoTable(doc, {
+        startY: 45,
+        head: [['Member ID', 'Full Name', 'Location', 'Type', 'Status', 'Expiry', 'Paid', 'Orders', 'Spent']],
+        body: tableData,
+        theme: 'grid',
+        styles: { fontSize: 8 },
+        headStyles: { fillColor: [63, 63, 70] },
+      });
+
+      doc.save(`Membership_Report_${startDate}_to_${endDate}.pdf`);
+    } catch (err: any) {
+      console.error("Export error:", err);
+      alert(`Error exporting PDF: ${err.message}`);
+    } finally {
+      setIsExportingPDF(false);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    try {
+      setIsExportingExcel(true);
+
+      const { data, error } = await supabase.rpc("get_membership_report", {
+        p_interval: "daily",
+        p_date_from: startDate || null,
+        p_date_to: endDate || null,
+        p_membership_type: membershipType || null,
+        p_membership_status: membershipStatus || null,
+        p_page: 1,
+        p_page_size: 999999,
+      });
+
+      if (error) throw error;
+
+      const exportData = data?.data || [];
+
+      if (!exportData.length) {
+        alert("No data available to export.");
+        return;
+      }
+
+      const excelData = exportData.map((row: any) => ({
+        "Member ID": row.membership_id,
+        "Full Name": row.full_name,
+        "Location": row.location_name || "-",
+        "Type": row.membership_type,
+        "Status": row.membership_status,
+        "Expiry": row.membership_end_date ? formatDateUtil(row.membership_end_date) : "-",
+        "Paid": row.total_membership_paid,
+        "Orders": row.total_orders,
+        "Total Spent": row.total_spent,
+      }));
+
+      exportToExcel(excelData, `Membership_Report_${startDate}_to_${endDate}`, "Members");
+    } catch (err: any) {
+      console.error("Export error:", err);
+      alert(`Error exporting Excel: ${err.message}`);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -133,9 +253,27 @@ export function MembershipReportTable() {
           </Select>
         </div>
 
-        <Button variant="outline" className="h-10 ml-auto rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700" onClick={handleExport}>
-          <Download className="h-4 w-4" /> Export
-        </Button>
+        <div className="flex gap-2 ml-auto">
+          <Button
+            variant="outline"
+            className="h-10 rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
+            onClick={handleExportPDF}
+            disabled={isExportingPDF}
+          >
+            {isExportingPDF ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {isExportingPDF ? "Exporting..." : "Export PDF"}
+          </Button>
+
+          <Button
+            variant="outline"
+            className="h-10 rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
+            onClick={handleExportExcel}
+            disabled={isExportingExcel}
+          >
+            {isExportingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {isExportingExcel ? "Exporting..." : "Export Excel"}
+          </Button>
+        </div>
       </div>
 
       <div className="space-y-4">
