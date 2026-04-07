@@ -91,7 +91,8 @@ ALTER TYPE "public"."alternative_request_status" OWNER TO "postgres";
 
 CREATE TYPE "public"."gender_type" AS ENUM (
     'male',
-    'female'
+    'female',
+    'others'
 );
 
 
@@ -255,8 +256,8 @@ CREATE OR REPLACE FUNCTION "public"."activate_regular_membership"("p_user_id" "u
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
     AS $$DECLARE
-  v_start_date date := CURRENT_DATE;
-  v_end_date date := CURRENT_DATE + INTERVAL '12 months';
+  v_start_date date := (now() AT TIME ZONE 'utc')::date;
+  v_end_date date := (now() AT TIME ZONE 'utc' + INTERVAL '12 months')::date;
 BEGIN
   -- 1. 🔒 Security Check: Service Role Only
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
@@ -497,8 +498,7 @@ ALTER FUNCTION "public"."assert_not_blocked"() OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."auto_expire_memberships"() RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-BEGIN
+    AS $$BEGIN
   -- 1. Update the status for anyone whose time is up
   UPDATE public.profiles
   SET 
@@ -506,12 +506,12 @@ BEGIN
     updated_at = now()
   WHERE 
     membership_status = 'active' 
-    AND membership_end_date < CURRENT_DATE;
+    -- Only expire if the end date is strictly in the past (UTC)
+    AND membership_end_date < (now() AT TIME ZONE 'utc')::date;
 
   -- 2. Optional: Log the action or notify
   RAISE NOTICE 'Checked memberships and updated expired accounts.';
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."auto_expire_memberships"() OWNER TO "postgres";
@@ -1466,7 +1466,7 @@ BEGIN
       SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
       FROM (
         SELECT
-          p.id, p.name_en, p.name_fr, p.quantity_label,
+          p.id, p.name_en, p.name_fr, p.quantity_label, p.points_earned,
           p.price::numeric(10,2), p.image_url,
           COALESCE(pi.stock_quantity, 0) AS stock_quantity,
           po.offer_type, po.offer_value,
@@ -3692,6 +3692,177 @@ END;$$;
 ALTER FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_location_id" "uuid", "p_referral_code" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text" DEFAULT NULL::"text", "p_coupon_code" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $_$DECLARE
+    v_user_id uuid := auth.uid();
+    v_referrer_id uuid;
+    v_registration_fee numeric;
+    v_promo_successful boolean := false;
+    v_promo_error_message text := NULL;
+    v_start_date date := (now() AT TIME ZONE 'utc')::date;
+    v_end_date date := (now() AT TIME ZONE 'utc' + INTERVAL '12 months')::date;
+    v_is_already_registered boolean; -- 🆕
+    v_result jsonb;
+BEGIN
+    -- 1. Security Check
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required';
+    END IF;
+
+    -- 2. Check if already registered 🆕
+    SELECT is_registered INTO v_is_already_registered 
+    FROM public.profiles WHERE id = v_user_id;
+
+    IF v_is_already_registered = true THEN
+        RAISE EXCEPTION 'User is already registered.';
+    END IF;
+
+    -- 2. Form Validation Block 🆕
+    IF trim(p_first_name) = '' OR trim(p_last_name) = '' THEN
+        RAISE EXCEPTION 'First and last name are required.';
+    END IF;
+
+    IF p_email !~* '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$' THEN
+        RAISE EXCEPTION 'Invalid email format.';
+    END IF;
+
+    IF length(trim(p_postal_code)) < 3 THEN
+        RAISE EXCEPTION 'Postal code is too short.';
+    END IF;
+
+    IF trim(p_address) = '' THEN
+        RAISE EXCEPTION 'Street address is required.';
+    END IF;
+
+    -- 2. Atomic Coupon Validation (Single-Row Logic) 🚀
+    IF p_coupon_code IS NOT NULL AND p_coupon_code <> '' THEN
+        UPDATE public.membership_coupon
+        SET promo_current_usage = promo_current_usage + 1,
+            updated_at = now()
+        WHERE id = 1 
+          AND promo_code = p_coupon_code 
+          AND promo_is_active = true 
+          AND promo_current_usage < promo_max_usage
+        RETURNING true INTO v_promo_successful;
+
+        -- If update fails (wrong code or full), capture why for the response
+        IF v_promo_successful IS NOT TRUE THEN
+            v_promo_error_message := 'Coupon invalid or promo limit reached.';
+            v_promo_successful := false;
+        END IF;
+    END IF;
+
+    -- 3. Get Fee from Global Membership Config
+    SELECT membership_fee INTO v_registration_fee
+    FROM membership_config
+    WHERE id = 1;
+
+
+    IF v_registration_fee IS NULL THEN
+        RAISE EXCEPTION 'Invalid registration fee configuration';
+    END IF;
+
+    -- 4. Upsert Profile
+    INSERT INTO public.profiles (
+        id, full_name, first_name, last_name, gender, email, 
+        nationality, state, city, address, postal_code, 
+        default_pickup_location_id,
+        is_registered,
+        -- Apply Active Status immediately if Promo was used
+        membership_type,
+        membership_status,
+        membership_start_date,
+        membership_end_date,
+        updated_at
+    )
+    VALUES (
+        v_user_id,trim(p_first_name) || ' ' || trim(p_last_name), p_first_name, p_last_name, p_gender, p_email, 
+        p_nationality, p_state, p_city, p_address, p_postal_code,
+        p_location_id,
+        true,
+        CASE WHEN v_promo_successful THEN 'regular'::public.membership_type ELSE 'none'::public.membership_type END,
+        CASE WHEN v_promo_successful THEN 'active'::public.membership_status ELSE 'pending_payment'::public.membership_status END,
+        CASE WHEN v_promo_successful THEN v_start_date ELSE NULL END,
+        CASE WHEN v_promo_successful THEN v_end_date ELSE NULL END,
+        now()
+    )
+    ON CONFLICT (id) DO UPDATE SET
+        first_name = EXCLUDED.first_name,
+        last_name = EXCLUDED.last_name,
+        gender = EXCLUDED.gender,
+        email = EXCLUDED.email,
+        nationality = EXCLUDED.nationality,
+        state = EXCLUDED.state,
+        city = EXCLUDED.city,
+        address = EXCLUDED.address,
+        postal_code = EXCLUDED.postal_code,
+        default_pickup_location_id = EXCLUDED.default_pickup_location_id,
+        is_registered = EXCLUDED.is_registered, 
+        membership_type = EXCLUDED.membership_type,
+        membership_status = EXCLUDED.membership_status,
+        membership_start_date = EXCLUDED.membership_start_date,
+        membership_end_date = EXCLUDED.membership_end_date,
+        updated_at = now();
+
+    -- 5. Membership Payments Ledger (Differentiated) 💳
+    IF v_promo_successful THEN
+        -- Successful Free Entry
+        INSERT INTO public.membership_payments (
+            user_id, pickup_location_id, amount, status, 
+            payment_source, membership_from, membership_to, updated_at
+        )
+        VALUES (
+            v_user_id, p_location_id, 0.00, 'success', 
+            'coupon', v_start_date, v_end_date, now()
+        );
+    ELSE
+        -- Standard Flow Entry
+        IF NOT EXISTS (SELECT 1 FROM public.membership_payments WHERE user_id = v_user_id) THEN
+            INSERT INTO public.membership_payments (
+                user_id, pickup_location_id, amount, status, 
+                payment_source
+            )
+            VALUES (
+                v_user_id, p_location_id, v_registration_fee, 'initiated', 
+                'stripe'
+            );
+        END IF;
+    END IF;
+
+    -- 6. Referral Logic
+    IF p_referral_code IS NOT NULL AND p_referral_code <> '' THEN
+        SELECT id INTO v_referrer_id 
+        FROM profiles 
+        WHERE referral_code = p_referral_code AND id <> v_user_id;
+
+        IF v_referrer_id IS NOT NULL THEN
+            INSERT INTO public.referrals (referrer_id, referee_id, status, bonus_points_awarded)
+            VALUES (v_referrer_id, v_user_id, 'pending', 500)
+            ON CONFLICT (referrer_id, referee_id) DO NOTHING;
+        END IF;
+    END IF;
+
+    -- 7. Response
+    SELECT jsonb_build_object(
+        'status', 'success',
+        'promo_applied', v_promo_successful,
+        'promo_error', v_promo_error_message,
+        'message', CASE 
+            WHEN v_promo_successful THEN 'Free membership activated!' 
+            ELSE 'User registered. Please proceed to payment.' 
+        END,
+        'registration_fee', CASE WHEN v_promo_successful THEN 0 ELSE v_registration_fee END
+    ) INTO v_result;
+
+    RETURN v_result;
+END;$_$;
+
+
+ALTER FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text", "p_coupon_code" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -4139,6 +4310,31 @@ CREATE TABLE IF NOT EXISTS "public"."favorites" (
 ALTER TABLE "public"."favorites" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."membership_coupon" (
+    "id" integer NOT NULL,
+    "promo_code" "text" DEFAULT 'FIRST100'::"text",
+    "promo_max_usage" integer DEFAULT 100,
+    "promo_current_usage" integer DEFAULT 0 NOT NULL,
+    "promo_is_active" boolean DEFAULT true,
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    CONSTRAINT "membership_coupon_id_check" CHECK (("id" = 1))
+);
+
+
+ALTER TABLE "public"."membership_coupon" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."membership_config" (
+    "id" integer NOT NULL,
+    "membership_fee" numeric DEFAULT 150.00,
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    CONSTRAINT "membership_config_id_check" CHECK (("id" = 1))
+);
+
+
+ALTER TABLE "public"."membership_config" OWNER TO "postgres";
+
+
 CREATE SEQUENCE IF NOT EXISTS "public"."membership_id_seq"
     START WITH 10001
     INCREMENT BY 1
@@ -4162,7 +4358,9 @@ CREATE TABLE IF NOT EXISTS "public"."membership_payments" (
     "payment_id" "uuid",
     "is_renewal" boolean DEFAULT false,
     "membership_from" "date",
-    "membership_to" "date"
+    "membership_to" "date",
+    "payment_source" "text" DEFAULT 'stripe'::"text",
+    CONSTRAINT "membership_payments_payment_source_check" CHECK (("payment_source" = ANY (ARRAY['stripe'::"text", 'coupon'::"text"])))
 );
 
 
@@ -4326,7 +4524,10 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "referral_code" "text" DEFAULT ('GZ'::"text" || "upper"("substring"(("gen_random_uuid"())::"text", 1, 8))),
     "default_pickup_location_id" "uuid",
     "stripe_customer_id" "text",
-    "is_registered" boolean DEFAULT false NOT NULL
+    "is_registered" boolean DEFAULT false NOT NULL,
+    "postal_code" "text",
+    "first_name" "text",
+    "last_name" "text"
 );
 
 
@@ -4631,6 +4832,15 @@ ALTER TABLE ONLY "public"."favorites"
 
 ALTER TABLE ONLY "public"."favorites"
     ADD CONSTRAINT "favorites_user_id_product_id_key" UNIQUE ("user_id", "product_id");
+
+
+
+ALTER TABLE ONLY "public"."membership_coupon"
+    ADD CONSTRAINT "membership_coupon_pkey" PRIMARY KEY ("id");
+
+
+ALTER TABLE ONLY "public"."membership_config"
+    ADD CONSTRAINT "membership_config_pkey" PRIMARY KEY ("id");
 
 
 
@@ -5078,7 +5288,7 @@ ALTER TABLE ONLY "public"."stripe_payments"
 
 
 ALTER TABLE ONLY "public"."webhook_logs"
-    ADD CONSTRAINT "webhook_logs_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."profiles"("id");
+    ADD CONSTRAINT "webhook_logs_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;
 
 
 
@@ -5387,6 +5597,29 @@ CREATE POLICY "Users read own referrals" ON "public"."referrals" FOR SELECT USIN
 
 
 
+CREATE POLICY "Admins manage membership coupon" ON "public"."membership_coupon" TO authenticated USING ((EXISTS ( SELECT 1
+   FROM "public"."profiles"
+  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role"))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM "public"."profiles"
+  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role")))));
+
+
+
+CREATE POLICY "Anyone can read membership coupon" ON "public"."membership_coupon" FOR SELECT TO authenticated USING (true);
+
+
+CREATE POLICY "Admins manage membership config" ON "public"."membership_config" TO authenticated USING ((EXISTS ( SELECT 1
+   FROM "public"."profiles"
+  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role"))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM "public"."profiles"
+  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role")))));
+
+
+CREATE POLICY "Anyone can read membership config" ON "public"."membership_config" FOR SELECT TO authenticated USING (true);
+
+
+
+
 ALTER TABLE "public"."banner_products" ENABLE ROW LEVEL SECURITY;
 
 
@@ -5403,6 +5636,12 @@ ALTER TABLE "public"."categories" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."favorites" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."membership_coupon" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."membership_config" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."membership_payments" ENABLE ROW LEVEL SECURITY;
@@ -5967,6 +6206,12 @@ GRANT ALL ON FUNCTION "public"."register_customer"("p_full_name" "text", "p_gend
 
 
 
+GRANT ALL ON FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text", "p_coupon_code" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text", "p_coupon_code" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text", "p_coupon_code" "text") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "anon";
 GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "service_role";
@@ -6062,6 +6307,12 @@ GRANT ALL ON TABLE "public"."categories" TO "service_role";
 GRANT ALL ON TABLE "public"."favorites" TO "anon";
 GRANT ALL ON TABLE "public"."favorites" TO "authenticated";
 GRANT ALL ON TABLE "public"."favorites" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."membership_coupon" TO "anon";
+GRANT ALL ON TABLE "public"."membership_coupon" TO "authenticated";
+GRANT ALL ON TABLE "public"."membership_coupon" TO "service_role";
 
 
 

@@ -77,6 +77,25 @@ export const MembershipPaymentColumns: ColumnDef<MembershipPayment>[] = [
     },
   },
   {
+    accessorKey: "payment_source",
+    header: "Source",
+    cell: ({ row }) => {
+      const source = row.getValue("payment_source") as string;
+      return (
+        <Badge
+          variant="outline"
+          className={
+            source === "coupon"
+              ? "bg-purple-50 text-purple-700 border-purple-200"
+              : "bg-blue-50 text-blue-700 border-blue-200"
+          }
+        >
+          {(source || "stripe").toUpperCase()}
+        </Badge>
+      );
+    },
+  },
+  {
     id: "membership_period",
     header: "Membership Period",
     cell: ({ row }) => {

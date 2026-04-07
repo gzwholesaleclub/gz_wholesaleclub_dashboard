@@ -124,12 +124,17 @@ const data = {
           title: "Notifications",
           url: "/dashboard/notifications",
           icon: IconBell,
-        },
+        }
       ],
     },
     {
       heading: "FINANCIAL",
       items: [
+        {
+          title: "Membership Config",
+          url: "/dashboard/membership-config",
+          icon: IconTag,
+        },
         {
           title: "Membership Payments",
           url: "/dashboard/membership-payments",
