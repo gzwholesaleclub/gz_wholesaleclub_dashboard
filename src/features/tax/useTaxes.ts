@@ -19,7 +19,8 @@ export function useTaxes() {
     queryFn: async (): Promise<{ data: Tax[]; totalCount: number }> => {
       let query = supabase
         .from("taxes")
-        .select("*", { count: "exact" });
+        .select("*", { count: "exact" })
+        .eq("is_deleted", false);
 
       // 🔍 Search
       if (search) {
@@ -78,7 +79,7 @@ export function useCreateTax() {
     mutationFn: async (newTax: Omit<Tax, "id" | "created_at">) => {
       const { data, error } = await supabase
         .from("taxes")
-        .insert([newTax])
+        .insert([{ ...newTax, is_deleted: false }])
         .select()
         .single();
 
@@ -128,7 +129,10 @@ export function useDeleteTax() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("taxes").delete().eq("id", id);
+      const { error } = await supabase
+        .from("taxes")
+        .update({ is_deleted: true })
+        .eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -151,6 +155,7 @@ export function useAllTaxes() {
         .from("taxes")
         .select("*")
         .eq("is_active", true)
+        .eq("is_deleted", false)
         .order("name", { ascending: true });
 
       if (error) throw error;

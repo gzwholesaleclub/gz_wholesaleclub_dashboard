@@ -1,7 +1,6 @@
 import { useParams, Link } from "react-router";
 import { SiteHeader } from "@/components/site-header";
 import { useCustomer } from "@/features/customer/useCustomers";
-import { CustomerForm } from "@/features/customer/CustomerForm";
 import { useBlockUnblockUser } from "@/features/auth/useBlockUnblockUser";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +8,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useState } from "react";
 import {
   ArrowLeft,
-  Edit,
   User,
   Users,
   ShoppingCart,
@@ -188,12 +186,12 @@ const CustomerDetailPage = () => {
                   </Link>
                 </Button>
                 <div className="flex space-x-2">
-                  <CustomerForm id={customer.id}>
+                  {/* <CustomerForm id={customer.id}>
                     <Button>
                       <Edit className="h-4 w-4 mr-2" />
                       Edit Customer
                     </Button>
-                  </CustomerForm>
+                  </CustomerForm> */}
                   <Button
                     variant={
                       (customer as any).blocked ? "default" : "destructive"
@@ -375,14 +373,6 @@ const CustomerDetailPage = () => {
                     <dl className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
                       <div>
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Date of Birth
-                        </dt>
-                        <dd className="mt-1 text-sm text-gray-900">
-                          {formatDateLong(customer.date_of_birth)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Gender
                         </dt>
                         <dd className="mt-1 text-sm text-gray-900">
@@ -413,6 +403,14 @@ const CustomerDetailPage = () => {
                           {customer.referral_code || "N/A"}
                         </dd>
                       </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Postal Code
+                        </dt>
+                        <dd className="mt-1 text-sm text-gray-900">
+                          {customer.postal_code || "N/A"}
+                        </dd>
+                      </div>
                       <div className="sm:col-span-2">
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Address
@@ -422,21 +420,11 @@ const CustomerDetailPage = () => {
                             <div>
                               <p className="font-bold">{customer.address}</p>
                               {(customer.city ||
-                                customer.state ||
-                                customer.pincode) && (
+                                customer.state ) && (
                                 <p className="text-gray-600">
                                   {customer.city && `${customer.city}`}
                                   {customer.city && customer.state && ", "}
                                   {customer.state && `${customer.state}`}
-                                  {(customer.city || customer.state) &&
-                                    customer.pincode &&
-                                    " - "}
-                                  {customer.pincode && `${customer.pincode}`}
-                                </p>
-                              )}
-                              {customer.landmark && (
-                                <p className="text-gray-600 text-sm">
-                                  Landmark: {customer.landmark}
                                 </p>
                               )}
                             </div>

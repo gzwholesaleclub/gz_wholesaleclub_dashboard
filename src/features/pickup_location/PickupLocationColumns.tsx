@@ -1,4 +1,3 @@
-// features/pickup_location/PickupLocationColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -86,30 +85,6 @@ export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
       );
     },
   },
-  {
-    accessorKey: "registration_fee",
-    header: "Registration Fee",
-    cell: ({ row }) => {
-      const fee = row.original.registration_fee;
-      return (
-        <span className="font-medium">
-          ${(fee ?? 50).toFixed(2)}
-        </span>
-      );
-    },
-  },
-  // {
-  //   accessorKey: "agent_user_id",
-  //   header: "Assigned Agent",
-  //   cell: ({ row }) => {
-  //     const agent = row.original.profiles;
-  //     return (
-  //       <span className="text-sm text-gray-600">
-  //         {agent?.full_name || 'Unassigned'}
-  //       </span>
-  //     );
-  //   },
-  // },
   {
     id: "status",
     header: "Status",

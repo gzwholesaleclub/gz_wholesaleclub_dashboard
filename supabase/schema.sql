@@ -99,6 +99,16 @@ CREATE TYPE "public"."gender_type" AS ENUM (
 ALTER TYPE "public"."gender_type" OWNER TO "postgres";
 
 
+CREATE TYPE "public"."inventory_mode" AS ENUM (
+    'tracked',
+    'in_stock',
+    'out_stock'
+);
+
+
+ALTER TYPE "public"."inventory_mode" OWNER TO "postgres";
+
+
 CREATE TYPE "public"."language_type" AS ENUM (
     'en',
     'fr'
@@ -3700,7 +3710,6 @@ CREATE OR REPLACE FUNCTION "public"."register_customer_v2"("p_first_name" "text"
     v_referrer_id uuid;
     v_registration_fee numeric;
     v_promo_successful boolean := false;
-    v_promo_error_message text := NULL;
     v_start_date date := (now() AT TIME ZONE 'utc')::date;
     v_end_date date := (now() AT TIME ZONE 'utc' + INTERVAL '12 months')::date;
     v_is_already_registered boolean; -- 🆕
@@ -3747,21 +3756,24 @@ BEGIN
           AND promo_current_usage < promo_max_usage
         RETURNING true INTO v_promo_successful;
 
-        -- If update fails (wrong code or full), capture why for the response
+        -- CRITICAL: If a code was entered but the update didn't happen, stop everything.
         IF v_promo_successful IS NOT TRUE THEN
-            v_promo_error_message := 'Coupon invalid or promo limit reached.';
-            v_promo_successful := false;
+            RAISE EXCEPTION 'Invalid coupon code or promotion limit reached.'
+            USING 
+                DETAIL = 'COUPON_INVALID',
+                HINT = 'Please check the code or leave it blank to pay full price.',
+                ERRCODE = 'P0001'; -- Custom error code for your React app
         END IF;
     END IF;
+
 
     -- 3. Get Fee from Global Membership Config
     SELECT membership_fee INTO v_registration_fee
     FROM membership_config
     WHERE id = 1;
 
-
     IF v_registration_fee IS NULL THEN
-        RAISE EXCEPTION 'Invalid registration fee configuration';
+        RAISE EXCEPTION 'Invalid or inactive pickup location selected';
     END IF;
 
     -- 4. Upsert Profile
@@ -3789,6 +3801,7 @@ BEGIN
         now()
     )
     ON CONFLICT (id) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
         first_name = EXCLUDED.first_name,
         last_name = EXCLUDED.last_name,
         gender = EXCLUDED.gender,
@@ -3848,7 +3861,6 @@ BEGIN
     SELECT jsonb_build_object(
         'status', 'success',
         'promo_applied', v_promo_successful,
-        'promo_error', v_promo_error_message,
         'message', CASE 
             WHEN v_promo_successful THEN 'Free membership activated!' 
             ELSE 'User registered. Please proceed to payment.' 
@@ -4166,34 +4178,32 @@ END;$$;
 ALTER FUNCTION "public"."update_user_default_location_blocked"("p_location_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid" DEFAULT NULL::"uuid", "p_name_en" "text" DEFAULT NULL::"text", "p_name_fr" "text" DEFAULT NULL::"text", "p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_price" numeric DEFAULT NULL::numeric, "p_quantity_label" "text" DEFAULT NULL::"text", "p_points_earned" integer DEFAULT NULL::integer, "p_image_url" "text" DEFAULT NULL::"text", "p_tax_id" "uuid" DEFAULT NULL::"uuid", "p_is_active" boolean DEFAULT true, "p_inventory" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "uuid"
+CREATE OR REPLACE FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid" DEFAULT NULL::"uuid", "p_name_en" "text" DEFAULT NULL::"text", "p_name_fr" "text" DEFAULT NULL::"text", "p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_quantity_label" "text" DEFAULT NULL::"text", "p_points_earned" integer DEFAULT NULL::integer, "p_image_url" "text" DEFAULT NULL::"text", "p_tax_id" "uuid" DEFAULT NULL::"uuid", "p_is_active" boolean DEFAULT true, "p_inventory" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
     AS $$
 DECLARE
     v_product_id UUID;
 BEGIN
-    -- 🔒 ADMIN RESTRICTION: Check if the calling user is an admin
     IF NOT is_admin() THEN
-        RAISE EXCEPTION 'Unauthorized: Only admins can manage products and inventory.';
+        RAISE EXCEPTION 'Unauthorized';
     END IF;
 
-    -- 1. Upsert the Product
+    -- 1. Upsert Product
     INSERT INTO products (
         id, name_en, name_fr, brand_id, category_id, 
-        price, quantity_label, points_earned, image_url, tax_id, is_active
+        quantity_label, points_earned, image_url, tax_id, is_active
     )
     VALUES (
         COALESCE(p_id, gen_random_uuid()),
         p_name_en, p_name_fr, p_brand_id, p_category_id,
-        p_price, p_quantity_label, p_points_earned, p_image_url, p_tax_id, p_is_active
+        p_quantity_label, p_points_earned, p_image_url, p_tax_id, p_is_active
     )
     ON CONFLICT (id) DO UPDATE SET
         name_en = EXCLUDED.name_en,
         name_fr = EXCLUDED.name_fr,
         brand_id = EXCLUDED.brand_id,
         category_id = EXCLUDED.category_id,
-        price = EXCLUDED.price,
         quantity_label = EXCLUDED.quantity_label,
         points_earned = EXCLUDED.points_earned,
         image_url = EXCLUDED.image_url,
@@ -4202,16 +4212,30 @@ BEGIN
         updated_at = now()
     RETURNING id INTO v_product_id;
 
-    -- 2. Sync Inventory (Atomic Upsert + Delete)
+    -- 2. Sync Location Data with Logic Check
     WITH updated_inventory AS (
-        INSERT INTO product_inventory (product_id, pickup_location_id, stock_quantity)
+        INSERT INTO product_inventory (
+            product_id, 
+            pickup_location_id, 
+            stock_quantity, 
+            price, 
+            stock_mode
+        )
         SELECT 
             v_product_id,
             (item->>'pickup_location_id')::uuid,
-            (item->>'stock_quantity')::integer
+            -- 🛡️ Logic: Only allow quantity if mode is 'tracked'
+            CASE 
+                WHEN (item->>'stock_mode') = 'tracked' THEN (item->>'stock_quantity')::integer 
+                ELSE NULL 
+            END,
+            (item->>'price')::numeric,
+            COALESCE((item->>'stock_mode')::inventory_mode, 'tracked')
         FROM jsonb_array_elements(p_inventory) AS item
         ON CONFLICT (product_id, pickup_location_id) DO UPDATE SET
             stock_quantity = EXCLUDED.stock_quantity,
+            price = EXCLUDED.price,
+            stock_mode = EXCLUDED.stock_mode,
             updated_at = now()
         RETURNING pickup_location_id
     )
@@ -4224,7 +4248,37 @@ END;
 $$;
 
 
-ALTER FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_price" numeric, "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+    v_user_id uuid := auth.uid();
+BEGIN
+    -- 1. Security Check (Must be logged in)
+    -- If not logged in, this will stop execution and throw an error
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required';
+    END IF;
+
+    -- 2. Validation Logic
+    -- Returns true only if the code matches, is active, and has slots left
+    RETURN EXISTS (
+        SELECT 1 
+        FROM public.membership_coupon
+        WHERE id = 1 
+          AND promo_code = p_coupon_code 
+          AND promo_is_active = true 
+          AND promo_current_usage < promo_max_usage
+    );
+END;
+$$;
+
+
+ALTER FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") OWNER TO "postgres";
 
 SET default_tablespace = '';
 
@@ -4310,6 +4364,17 @@ CREATE TABLE IF NOT EXISTS "public"."favorites" (
 ALTER TABLE "public"."favorites" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."membership_config" (
+    "id" integer NOT NULL,
+    "membership_fee" numeric DEFAULT 50.00,
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    CONSTRAINT "membership_config_id_check" CHECK (("id" = 1))
+);
+
+
+ALTER TABLE "public"."membership_config" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."membership_coupon" (
     "id" integer NOT NULL,
     "promo_code" "text" DEFAULT 'FIRST100'::"text",
@@ -4322,17 +4387,6 @@ CREATE TABLE IF NOT EXISTS "public"."membership_coupon" (
 
 
 ALTER TABLE "public"."membership_coupon" OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "public"."membership_config" (
-    "id" integer NOT NULL,
-    "membership_fee" numeric DEFAULT 150.00,
-    "updated_at" timestamp with time zone DEFAULT "now"(),
-    CONSTRAINT "membership_config_id_check" CHECK (("id" = 1))
-);
-
-
-ALTER TABLE "public"."membership_config" OWNER TO "postgres";
 
 
 CREATE SEQUENCE IF NOT EXISTS "public"."membership_id_seq"
@@ -4466,7 +4520,6 @@ CREATE TABLE IF NOT EXISTS "public"."pickup_locations" (
     "is_deleted" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
     "is_active" boolean DEFAULT true NOT NULL,
-    "registration_fee" numeric(10,2) DEFAULT 50,
     "name_fr" "text",
     "address_fr" "text"
 );
@@ -4480,7 +4533,6 @@ CREATE TABLE IF NOT EXISTS "public"."products" (
     "image_url" "text",
     "name_en" "text" NOT NULL,
     "name_fr" "text" NOT NULL,
-    "price" numeric(10,2) NOT NULL,
     "points_earned" integer DEFAULT 0,
     "is_deleted" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
@@ -4513,10 +4565,7 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "full_name" "text",
     "email" "text",
     "blocked" boolean DEFAULT false NOT NULL,
-    "pincode" "text",
-    "landmark" "text",
     "gender" "public"."gender_type",
-    "date_of_birth" "date",
     "nationality" "text",
     "state" "text",
     "city" "text",
@@ -4700,9 +4749,12 @@ CREATE TABLE IF NOT EXISTS "public"."product_inventory" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "product_id" "uuid" NOT NULL,
     "pickup_location_id" "uuid" NOT NULL,
-    "stock_quantity" integer DEFAULT 0 NOT NULL,
+    "stock_quantity" integer DEFAULT 0,
     "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"()
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "price" numeric,
+    "stock_mode" "public"."inventory_mode" DEFAULT 'tracked'::"public"."inventory_mode",
+    CONSTRAINT "check_stock_mode_quantity" CHECK (((("stock_mode" = 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NOT NULL)) OR (("stock_mode" <> 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NULL))))
 );
 
 
@@ -4766,7 +4818,8 @@ CREATE TABLE IF NOT EXISTS "public"."taxes" (
     "name" "text" NOT NULL,
     "percentage" numeric(5,2) NOT NULL,
     "is_active" boolean DEFAULT true,
-    "created_at" timestamp with time zone DEFAULT "now"()
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "is_deleted" boolean DEFAULT false NOT NULL
 );
 
 
@@ -4835,12 +4888,13 @@ ALTER TABLE ONLY "public"."favorites"
 
 
 
-ALTER TABLE ONLY "public"."membership_coupon"
-    ADD CONSTRAINT "membership_coupon_pkey" PRIMARY KEY ("id");
-
-
 ALTER TABLE ONLY "public"."membership_config"
     ADD CONSTRAINT "membership_config_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."membership_coupon"
+    ADD CONSTRAINT "membership_coupon_pkey" PRIMARY KEY ("id");
 
 
 
@@ -5392,15 +5446,15 @@ CREATE POLICY "Admins can delete product_inventory" ON "public"."product_invento
 
 
 
-CREATE POLICY "Admins can delete taxes" ON "public"."taxes" FOR DELETE USING ("public"."is_admin"());
-
-
-
 CREATE POLICY "Admins can insert product_inventory" ON "public"."product_inventory" FOR INSERT WITH CHECK ("public"."is_admin"());
 
 
 
 CREATE POLICY "Admins can insert taxes" ON "public"."taxes" FOR INSERT WITH CHECK ("public"."is_admin"());
+
+
+
+CREATE POLICY "Admins can manage membership config" ON "public"."membership_config" TO "authenticated" USING ("public"."is_admin"()) WITH CHECK (("public"."is_admin"() AND ("id" = 1)));
 
 
 
@@ -5421,6 +5475,14 @@ CREATE POLICY "Admins can update product_inventory" ON "public"."product_invento
 
 
 CREATE POLICY "Admins can update taxes" ON "public"."taxes" FOR UPDATE USING ("public"."is_admin"());
+
+
+
+CREATE POLICY "Admins manage membership coupon" ON "public"."membership_coupon" TO "authenticated" USING ((EXISTS ( SELECT 1
+   FROM "public"."profiles"
+  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role"))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM "public"."profiles"
+  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role")))));
 
 
 
@@ -5488,6 +5550,10 @@ CREATE POLICY "Agents create alternative requests" ON "public"."order_alternativ
 CREATE POLICY "Agents view own pickup location" ON "public"."pickup_locations" FOR SELECT USING ((("id" = ( SELECT "profiles"."assigned_location_id"
    FROM "public"."profiles"
   WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'agent'::"public"."user_role")))) AND ("is_deleted" = false)));
+
+
+
+CREATE POLICY "Anyone can view membership config" ON "public"."membership_config" FOR SELECT USING (true);
 
 
 
@@ -5597,29 +5663,6 @@ CREATE POLICY "Users read own referrals" ON "public"."referrals" FOR SELECT USIN
 
 
 
-CREATE POLICY "Admins manage membership coupon" ON "public"."membership_coupon" TO authenticated USING ((EXISTS ( SELECT 1
-   FROM "public"."profiles"
-  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role"))))) WITH CHECK ((EXISTS ( SELECT 1
-   FROM "public"."profiles"
-  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role")))));
-
-
-
-CREATE POLICY "Anyone can read membership coupon" ON "public"."membership_coupon" FOR SELECT TO authenticated USING (true);
-
-
-CREATE POLICY "Admins manage membership config" ON "public"."membership_config" TO authenticated USING ((EXISTS ( SELECT 1
-   FROM "public"."profiles"
-  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role"))))) WITH CHECK ((EXISTS ( SELECT 1
-   FROM "public"."profiles"
-  WHERE (("profiles"."id" = "auth"."uid"()) AND ("profiles"."role" = 'admin'::"public"."user_role")))));
-
-
-CREATE POLICY "Anyone can read membership config" ON "public"."membership_config" FOR SELECT TO authenticated USING (true);
-
-
-
-
 ALTER TABLE "public"."banner_products" ENABLE ROW LEVEL SECURITY;
 
 
@@ -5638,10 +5681,10 @@ ALTER TABLE "public"."categories" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."favorites" ENABLE ROW LEVEL SECURITY;
 
 
-ALTER TABLE "public"."membership_coupon" ENABLE ROW LEVEL SECURITY;
-
-
 ALTER TABLE "public"."membership_config" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."membership_coupon" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."membership_payments" ENABLE ROW LEVEL SECURITY;
@@ -6241,9 +6284,15 @@ GRANT ALL ON FUNCTION "public"."update_user_default_location_blocked"("p_locatio
 
 
 
-GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_price" numeric, "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "anon";
-GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_price" numeric, "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_price" numeric, "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "anon";
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") TO "service_role";
 
 
 
@@ -6307,6 +6356,12 @@ GRANT ALL ON TABLE "public"."categories" TO "service_role";
 GRANT ALL ON TABLE "public"."favorites" TO "anon";
 GRANT ALL ON TABLE "public"."favorites" TO "authenticated";
 GRANT ALL ON TABLE "public"."favorites" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."membership_config" TO "anon";
+GRANT ALL ON TABLE "public"."membership_config" TO "authenticated";
+GRANT ALL ON TABLE "public"."membership_config" TO "service_role";
 
 
 

@@ -50,6 +50,7 @@ export function TaxForm({ id, children }: TaxFormProps) {
     const payload = {
       ...data,
       is_active: data.is_active ?? true,
+      is_deleted: false,
     };
 
     if (id) {
