@@ -4699,7 +4699,7 @@ CREATE TABLE IF NOT EXISTS "public"."product_inventory" (
     "updated_at" timestamp with time zone DEFAULT "now"(),
     "price" numeric,
     "stock_mode" "public"."inventory_mode" DEFAULT 'tracked'::"public"."inventory_mode",
-    CONSTRAINT "check_stock_mode_quantity" CHECK (((("stock_mode" = 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NOT NULL)) OR (("stock_mode" <> 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NULL))))
+    CONSTRAINT "check_stock_mode_quantity" CHECK (((("stock_mode" = 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NOT NULL) AND ("stock_quantity" >= 0)) OR (("stock_mode" <> 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NULL))))
 );
 
 

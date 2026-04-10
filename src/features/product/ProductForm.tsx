@@ -28,6 +28,7 @@ import { FieldLabel } from "@/components/ui/field";
 import SingleFileUpload from "@/components/SingleFileUpload";
 import { Plus, Trash2 } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
+import { toast } from "sonner";
 
 
 
@@ -86,7 +87,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
     name: string;
   }[]>([]);
   const [newLocationId, setNewLocationId] = useState<string>("");
-  const [newStockQuantity, setNewStockQuantity] = useState<number>(0);
+  const [newStockQuantity, setNewStockQuantity] = useState<number>(1);
   const [newPrice, setNewPrice] = useState<number>(0);
   const [newStockMode, setNewStockMode] = useState<"tracked" | "in_stock" | "out_stock">("tracked");
 
@@ -123,6 +124,13 @@ export function ProductForm({ children, id }: ProductFormProps) {
 
   const handleAddInventory = () => {
     if (!newLocationId) return;
+    
+    // 🛡️ Validation: Tracked stock must be >= 1
+    if (newStockMode === "tracked" && newStockQuantity < 1) {
+      toast.error("Tracked stock quantity must be at least 1");
+      return;
+    }
+
     const location = pickupLocations?.find(l => l.id === newLocationId);
     if (!location) return;
 
@@ -149,12 +157,21 @@ export function ProductForm({ children, id }: ProductFormProps) {
     }
 
     setNewLocationId("");
-    setNewStockQuantity(0);
+    setNewStockQuantity(1); // 🆕 Reset to 1
     setNewPrice(0);
     setNewStockMode("tracked");
   };
 
   const handleUpdateInventoryField = (locationId: string, field: string, value: any) => {
+    // 🛡️ Validation: Enforce min 1 for tracked stock updates
+    if (field === "stock_quantity") {
+      const item = localInventory.find(i => i.pickup_location_id === locationId);
+      if (item?.stock_mode === "tracked" && value < 1) {
+        toast.error("Tracked stock quantity must be at least 1");
+        return;
+      }
+    }
+
     setLocalInventory(localInventory.map(item =>
       item.pickup_location_id === locationId
         ? { ...item, [field]: value }
@@ -413,6 +430,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
                     <Input
                       type="number"
                       disabled={newStockMode !== "tracked"}
+                      min={newStockMode === "tracked" ? 1 : undefined} // 🆕 Helper
                       className="h-9 w-full p-3 text-xs bg-white border-gray-200 rounded-xl shadow-none focus:ring-2 focus:ring-blue-100 transition-all font-bold disabled:bg-gray-100"
                       value={newStockQuantity}
                       onChange={(e) => setNewStockQuantity(parseInt(e.target.value))}
@@ -480,6 +498,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
                           <div className="relative">
                             <Input
                               type="number"
+                              min={1} // 🆕 Explicit min
                               className="h-9 w-full p-3 text-xs font-bold bg-gray-50/50 border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-50 transition-all"
                               value={item.stock_quantity ?? 0}
                               onChange={(e) => handleUpdateInventoryField(item.pickup_location_id, "stock_quantity", parseInt(e.target.value))}
