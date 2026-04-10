@@ -439,16 +439,26 @@ BEGIN
     END IF;
 
     FOR r IN
-      SELECT product_id, quantity FROM order_items
+      SELECT product_id, quantity FROM public.order_items
       WHERE order_id = p_order_id AND removed_by_agent = false
     LOOP
-      UPDATE product_inventory
+      -- 🆕 Updated Deduction Logic:
+      -- We only update 'stock_quantity' if the mode is 'tracked'
+      UPDATE public.product_inventory
       SET stock_quantity = stock_quantity - r.quantity
-      WHERE product_id = r.product_id AND pickup_location_id = v_agent_location;
+      WHERE product_id = r.product_id 
+        AND pickup_location_id = v_agent_location
+        AND stock_mode = 'tracked'; -- 🛡️ Critical: Only subtract if tracking is enabled
 
-      IF NOT FOUND THEN
-        RAISE EXCEPTION 'Inventory missing for product at this location';
+      -- If the record exists but isn't 'tracked', the UPDATE above will affect 0 rows.
+      -- We must check if the record exists at all to ensure data integrity.
+      IF NOT EXISTS (
+        SELECT 1 FROM public.product_inventory 
+        WHERE product_id = r.product_id AND pickup_location_id = v_agent_location
+      ) THEN
+        RAISE EXCEPTION 'Inventory record missing for product ID % at this location', r.product_id;
       END IF;
+      
     END LOOP;
   END IF;
 
@@ -855,11 +865,12 @@ BEGIN
       p.name_fr,
       b.name_en AS brand_name, -- 🆕 Added brand name field
       p.image_url,
-      p.price,
+      pi.price,
       p.quantity_label,
       pi.stock_quantity
     FROM products p
-    JOIN product_inventory pi ON pi.product_id = p.id
+    INNER JOIN product_inventory pi ON pi.product_id = p.id 
+      AND pi.pickup_location_id = v_location_id 
     LEFT JOIN brands b ON b.id = p.brand_id -- 🆕 Added join to brands table
     WHERE pi.pickup_location_id = v_location_id
       AND pi.stock_quantity > 0
@@ -945,8 +956,7 @@ BEGIN
     'customer', jsonb_build_object(
       'customer_id', p.id,
       'full_name', p.full_name,
-      'email', p.email,
-      'phone', p.pincode,          -- change if you store phone elsewhere
+      'email', p.email,    -- change if you store phone elsewhere
       'address', p.address
     ),
 
@@ -978,7 +988,7 @@ BEGIN
           'brand_name', sb.name_en, 
           'quantity_label', spr.quantity_label,
           'image_url', spr.image_url,
-          'price',spr.price,
+          -- 'price',spr.price,
           'quantity', oar.suggested_quantity,
           'status', oar.status
         )
@@ -1265,8 +1275,8 @@ BEGIN
      3️⃣ Totals Calculation (For Points Logic)
   ----------------------------------------------------------- */
   SELECT 
-    COALESCE(SUM(get_product_offer_price(p.id) * ci.quantity), 0),
-    COALESCE(SUM(ROUND((get_product_offer_price(p.id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 0)
+    COALESCE(SUM(get_product_offer_price(p.id,v_default_location_id) * ci.quantity), 0),
+    COALESCE(SUM(ROUND((get_product_offer_price(p.id,v_default_location_id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 0)
   INTO v_subtotal, v_total_tax
   FROM cart_items ci
   JOIN products p ON p.id = ci.product_id
@@ -1303,12 +1313,12 @@ BEGIN
           p.id AS product_id,
           p.name_en AS product_name,
           ci.quantity AS qty,
-          get_product_offer_price(p.id) AS offer_price,
+          get_product_offer_price(p.id,v_default_location_id) AS offer_price,
           ROUND(
-            (get_product_offer_price(p.id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 
+            (get_product_offer_price(p.id,v_default_location_id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 
             2
           )::numeric(10,2) AS item_tax,
-          ROUND(get_product_offer_price(p.id) * ci.quantity, 2)::numeric(10,2) AS item_subtotal,
+          ROUND(get_product_offer_price(p.id,v_default_location_id) * ci.quantity, 2)::numeric(10,2) AS item_subtotal,
           (p.points_earned * ci.quantity) AS total_points
         FROM cart_items ci
         JOIN products p ON p.id = ci.product_id
@@ -1373,6 +1383,11 @@ BEGIN
   FROM profiles 
   WHERE id = v_user_id;
 
+  IF v_default_location_id IS NULL THEN
+  -- Fallback to a global location or return an error
+    RAISE EXCEPTION 'No default location set for user';
+  END IF;
+
   /* ----------------------------------------
      1️⃣ Resolve Kitchen Equipment category
   ---------------------------------------- */
@@ -1415,74 +1430,67 @@ BEGIN
     ),
 
     /* ---------------- Pickup Locations ---------------- */
-    -- 'pickup_locations', (
-    --   SELECT COALESCE(jsonb_agg(
-    --     jsonb_build_object(
-    --       'id', id, 
-    --       'name', name, 
-    --       'name_fr', name_fr, -- 🆕 French
-    --       'address', address,
-    --       'address_fr', address_fr, -- 🆕 French
-    --       'registration_fee',registration_fee,
-    --       'is_default', (id = v_default_location_id) -- Based strictly on profile/fallback
-    --     )
-    --   ), '[]'::jsonb)
-    --   FROM pickup_locations
-    --   WHERE is_active = true AND is_deleted = false
-    -- ),
-    /* ---------------- Pickup Location (Single Subscribed) ---------------- */
-  'pickup_locations', (
-    SELECT jsonb_build_array( 
+    'pickup_locations', (
+      SELECT COALESCE(jsonb_agg(
         jsonb_build_object(
           'id', id, 
           'name', name, 
-          'name_fr', name_fr, 
+          'name_fr', name_fr, -- 🆕 French
           'address', address,
-          'address_fr', address_fr, 
-          'registration_fee', registration_fee,
-          'is_default', true
+          'address_fr', address_fr, -- 🆕 French
+          'is_default', (id = v_default_location_id) -- Based strictly on profile/fallback
         )
-      )
-    FROM pickup_locations
-    WHERE id = v_default_location_id -- 🎯 Filter strictly by the resolved default location
-      AND is_active = true 
-      AND is_deleted = false
-  ),
+      ), '[]'::jsonb)
+      FROM pickup_locations
+      WHERE is_active = true AND is_deleted = false
+    ),
 
     /* ---------------- Kitchen Equipment ---------------- */
-    'kitchen_equipment', (
-      SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
-      FROM (
-        SELECT
-          p.id, p.name_en, p.name_fr, p.quantity_label,
-          p.price::numeric(10,2), p.image_url,
-          COALESCE(pi.stock_quantity, 0) AS stock_quantity,
-          po.offer_type, po.offer_value,
-          get_product_offer_price(p.id) AS offer_price
-        FROM products p
-        LEFT JOIN product_inventory pi 
-          ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id 
-        LEFT JOIN product_offers po
-          ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
-          AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
-        WHERE p.is_active = true AND p.is_deleted = false
-          AND p.category_id = v_kitchen_category_id
-        LIMIT 8
-      ) x
-    ),
+    -- 'kitchen_equipment', (
+    --   SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
+    --   FROM (
+    --     SELECT
+    --       p.id, p.name_en, p.name_fr, p.quantity_label,
+    --       p.price::numeric(10,2), p.image_url,
+    --       COALESCE(pi.stock_quantity, 0) AS stock_quantity,
+    --       po.offer_type, po.offer_value,
+    --       get_product_offer_price(p.id) AS offer_price
+    --     FROM products p
+    --     LEFT JOIN product_inventory pi 
+    --       ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id 
+    --     LEFT JOIN product_offers po
+    --       ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
+    --       AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
+    --     WHERE p.is_active = true AND p.is_deleted = false
+    --       AND p.category_id = v_kitchen_category_id
+    --     LIMIT 8
+    --   ) x
+    -- ),
 
     /* ---------------- Products ---------------- */
     'products', (
       SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
       FROM (
         SELECT
-          p.id, p.name_en, p.name_fr, p.quantity_label, p.points_earned,
-          p.price::numeric(10,2), p.image_url,
+          p.id, 
+          p.name_en, 
+          p.name_fr, 
+          p.quantity_label, 
+          p.points_earned,
+          pi.price as price, 
+          p.image_url,
+          pi.stock_mode,
+          CASE 
+            WHEN pi.stock_mode = 'in_stock' THEN true
+            WHEN pi.stock_mode = 'out_stock' THEN false
+            ELSE COALESCE(pi.stock_quantity, 0) > 0 
+          END as is_available,
           COALESCE(pi.stock_quantity, 0) AS stock_quantity,
-          po.offer_type, po.offer_value,
-          get_product_offer_price(p.id) AS offer_price
+          po.offer_type, 
+          po.offer_value,
+          get_product_offer_price(p.id,v_default_location_id) AS offer_price
         FROM products p
-        LEFT JOIN product_inventory pi 
+        INNER JOIN product_inventory pi 
           ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id 
         LEFT JOIN product_offers po
           ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
@@ -1628,8 +1636,21 @@ ALTER FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_fro
 CREATE OR REPLACE FUNCTION "public"."get_my_cart_with_offers"() RETURNS SETOF "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
+    AS $$DECLARE
+    v_user_id uuid := auth.uid();
+    v_location_id uuid;
 BEGIN
+    /* 1️⃣ Resolve User's Default Location */
+    SELECT default_pickup_location_id INTO v_location_id
+    FROM public.profiles
+    WHERE id = v_user_id;
+
+    -- Failsafe: If no location is set, we can't determine pricing
+    IF v_location_id IS NULL THEN
+        RETURN; -- Or RAISE EXCEPTION 'Location not set'
+    END IF;
+
+    
     RETURN QUERY
     SELECT 
         jsonb_build_object(
@@ -1641,7 +1662,7 @@ BEGIN
             'updated_at', c.updated_at,
             'products', jsonb_build_object(
                 'id', p.id,
-                'price', get_product_offer_price(p.id), -- 💰 Injected Offer Price
+                'price', get_product_offer_price(p.id, v_location_id), -- 💰 Injected Offer Price
                 'tax_id', p.tax_id,
                 'name_en', p.name_en,
                 'name_fr', p.name_fr,
@@ -1661,8 +1682,7 @@ BEGIN
     WHERE c.user_id = auth.uid() -- 🔐 Secure: Only the logged-in user's items
     AND p.is_deleted = false
     ORDER BY c.created_at DESC;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_my_cart_with_offers"() OWNER TO "postgres";
@@ -1757,36 +1777,109 @@ $$;
 ALTER FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") RETURNS numeric
+CREATE OR REPLACE FUNCTION "public"."get_product_detail"("p_product_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_default_location_id uuid;
+  result jsonb;
+BEGIN
+  /* 0️⃣ Security Check */
+  PERFORM assert_not_blocked();
+
+  /* 1️⃣ Get User Location */
+  SELECT default_pickup_location_id INTO v_default_location_id
+  FROM public.profiles 
+  WHERE id = v_user_id;
+
+  IF v_default_location_id IS NULL THEN
+    RAISE EXCEPTION 'LOCATION_NOT_SET';
+  END IF;
+
+  /* 2️⃣ Fetch Single Product Object */
+  SELECT 
+    jsonb_build_object(
+      'id', p.id,
+      'name_en', p.name_en,
+      'name_fr', p.name_fr,
+      'quantity_label', p.quantity_label,
+      'points_earned', p.points_earned,
+      'price', pi.price, 
+      'image_url', p.image_url,
+      'stock_mode', pi.stock_mode,
+      'is_available', (
+        CASE 
+          WHEN pi.stock_mode = 'in_stock' THEN true
+          WHEN pi.stock_mode = 'out_stock' THEN false
+          ELSE COALESCE(pi.stock_quantity, 0) > 0 
+        END
+      ),
+      'stock_quantity', COALESCE(pi.stock_quantity, 0),
+      'offer_type', po.offer_type,
+      'offer_value', po.offer_value,
+      'offer_price', get_product_offer_price(p.id, v_default_location_id)
+    )
+  INTO result
+  FROM products p
+  INNER JOIN product_inventory pi 
+    ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id 
+  LEFT JOIN product_offers po
+    ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
+    AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
+  WHERE p.id = p_product_id 
+    AND p.is_active = true 
+    AND p.is_deleted = false;
+
+  /* 3️⃣ Final Check */
+  IF result IS NULL THEN
+    RAISE EXCEPTION 'Product not available at your location or does not exist.';
+  END IF;
+
+  RETURN result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_product_detail"("p_product_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") RETURNS numeric
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$DECLARE
+    AS $$
+DECLARE
   v_price numeric(10,2);
   v_offer record;
   v_discount numeric(10,2) := 0;
 BEGIN
-  /*is blocked user check */
+  /* 0️⃣ Safety check */
   PERFORM assert_not_blocked();
-  /* ----------------------------------------
-     1️⃣ Base product price
-  ---------------------------------------- */
-  SELECT price
-  INTO v_price
-  FROM products
-  WHERE id = p_product_id
-    AND is_deleted = false
-    AND is_active = true;
 
+  /* ----------------------------------------
+     1️⃣ Base product price (From Inventory Table)
+  ---------------------------------------- */
+  SELECT pi.price
+  INTO v_price
+  FROM public.product_inventory pi
+  JOIN public.products p ON p.id = pi.product_id
+  WHERE pi.product_id = p_product_id
+    AND pi.pickup_location_id = p_location_id -- 🎯 Filter by location
+    AND p.is_deleted = false
+    AND p.is_active = true;
+
+  -- 🛡️ If no price exists for this product at this specific location
   IF v_price IS NULL THEN
-    RAISE EXCEPTION 'Product not found or inactive';
+    RAISE EXCEPTION 'Product not available or priced at the selected location';
   END IF;
 
   /* ----------------------------------------
-     2️⃣ Active offer (start_date + end_date)
+     2️⃣ Active offer (Remains Global or Product-linked)
   ---------------------------------------- */
   SELECT *
   INTO v_offer
-  FROM product_offers
+  FROM public.product_offers
   WHERE product_id = p_product_id
     AND is_active = true
     AND is_deleted = false
@@ -1796,7 +1889,7 @@ BEGIN
   LIMIT 1;
 
   /* ----------------------------------------
-     3️⃣ Discount calculation
+     3️⃣ Discount calculation (Applied to Location Price)
   ---------------------------------------- */
   IF FOUND THEN
     IF v_offer.offer_type = 'percentage' THEN
@@ -1807,13 +1900,13 @@ BEGIN
   END IF;
 
   /* ----------------------------------------
-     4️⃣ Final price (never negative)
+     4️⃣ Final price (Never negative)
   ---------------------------------------- */
   RETURN GREATEST(v_price - v_discount, 0);
 END;$$;
 
 
-ALTER FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_product_report"("p_date_from" "date" DEFAULT NULL::"date", "p_date_to" "date" DEFAULT NULL::"date", "p_location_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 20) RETURNS "jsonb"
@@ -1924,8 +2017,7 @@ ALTER FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "
 CREATE OR REPLACE FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_user_id uuid := auth.uid();
   v_default_location_id uuid;
   result jsonb;
@@ -1969,8 +2061,16 @@ BEGIN
         'name_en', p.name_en,
         'name_fr', p.name_fr,
         'image_url', p.image_url,
-        'base_price', p.price::numeric(10,2),
-        'offer_price', get_product_offer_price(p.id),
+        'price', pi.price::numeric(10,2),
+        'offer_price', get_product_offer_price(p.id,v_default_location_id),
+        'stock_mode',pi.stock_mode,
+        'is_available',CASE 
+            WHEN pi.stock_mode = 'in_stock' THEN true
+            WHEN pi.stock_mode = 'out_stock' THEN false
+            ELSE COALESCE(pi.stock_quantity, 0) > 0 
+          END,
+        'offer_type', po.offer_type, 
+        'offer_value', po.offer_value,
         'points_earned', p.points_earned,
         'quantity_label', p.quantity_label,
         'stock_quantity', COALESCE(pi.stock_quantity, 0)
@@ -1981,15 +2081,17 @@ BEGIN
   INTO result
   FROM banner_products bp
   JOIN products p ON p.id = bp.product_id
-  LEFT JOIN product_inventory pi 
+  INNER JOIN product_inventory pi 
     ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id
+  LEFT JOIN product_offers po
+    ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
+    AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
   WHERE bp.banner_id = p_banner_id
     AND p.is_active = true
     AND p.is_deleted = false;
 
   RETURN result;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") OWNER TO "postgres";
@@ -2054,14 +2156,25 @@ BEGIN
           p.name_en,
           p.name_fr,
           p.quantity_label,
-          p.price::numeric(10,2),
+          pi.price::numeric(10,2),
+          pi.stock_mode,
           p.image_url,
+           CASE 
+            WHEN pi.stock_mode = 'in_stock' THEN true
+            WHEN pi.stock_mode = 'out_stock' THEN false
+            ELSE COALESCE(pi.stock_quantity, 0) > 0 
+          END as is_available,
           COALESCE(pi.stock_quantity, 0) AS stock_quantity,
           p.points_earned,
-          get_product_offer_price(p.id) AS offer_price
+          po.offer_type, 
+          po.offer_value,
+          get_product_offer_price(p.id,v_default_location_id) AS offer_price
         FROM products p
-        LEFT JOIN product_inventory pi 
+        INNER JOIN product_inventory pi 
           ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id -- ✅ Profile location
+        LEFT JOIN product_offers po
+          ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
+          AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
         WHERE p.is_active = true
           AND p.is_deleted = false
           AND (p_category_id IS NULL OR p.category_id = p_category_id)
@@ -2352,7 +2465,6 @@ BEGIN
   END IF;
 
   PERFORM assert_not_blocked();
-
   -- Get user's current points to check for "Extra" coverage
   SELECT total_points INTO v_user_points FROM profiles WHERE id = v_user_id;
 
@@ -2442,12 +2554,12 @@ BEGIN
               CROSS JOIN LATERAL (
                 SELECT 
                   -- Live price from the offer function
-                  get_product_offer_price(spr.id) as live_price,
+                  get_product_offer_price(spr.id,o.pickup_location_id) as live_price,
                   -- Total Credit (Historical Price * Qty + Historical Tax)
                   (oi.price_at_purchase * oi.quantity) + oi.tax_amount as credit_total,
                   -- Total Debit (Live Price * Suggested Qty + Live Tax)
-                  (get_product_offer_price(spr.id) * oar.suggested_quantity) + 
-                  ROUND(((get_product_offer_price(spr.id) * oar.suggested_quantity) * (COALESCE(st.percentage, 0) / 100)), 2) as debit_total
+                  (get_product_offer_price(spr.id,o.pickup_location_id) * oar.suggested_quantity) + 
+                  ROUND(((get_product_offer_price(spr.id,o.pickup_location_id) * oar.suggested_quantity) * (COALESCE(st.percentage, 0) / 100)), 2) as debit_total
               ) calc
               WHERE spr.id = oar.suggested_product_id
             )
@@ -3051,8 +3163,8 @@ BEGIN
      2️⃣ Calculate Totals & Point Requirement 🆕
   ---------------------------------------- */
   SELECT 
-    COALESCE(SUM(get_product_offer_price(p.id) * ci.quantity), 0),
-    COALESCE(SUM(ROUND((get_product_offer_price(p.id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 0)
+    COALESCE(SUM(get_product_offer_price(p.id,v_default_location_id) * ci.quantity), 0),
+    COALESCE(SUM(ROUND((get_product_offer_price(p.id,v_default_location_id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 0)
   INTO v_subtotal, v_total_tax
   FROM cart_items ci
   JOIN products p ON p.id = ci.product_id
@@ -3131,7 +3243,7 @@ BEGIN
     SELECT
       ci.product_id,
       ci.quantity,
-      get_product_offer_price(p.id) AS final_price,
+      get_product_offer_price(p.id,v_default_location_id) AS final_price,
       p.points_earned,
       COALESCE(t.percentage, 0) AS tax_rate
     FROM cart_items ci
@@ -3452,81 +3564,6 @@ END;$$;
 ALTER FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."recalculate_order_total_old"("p_order_id" "uuid") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
-    AS $$DECLARE
-  v_subtotal numeric(10,2);
-  v_total_tax numeric(10,2);
-  v_total_amount numeric(10,2);
-  v_amount_paid_online numeric(10,2);
-  v_points_redeemed integer; 
-  v_points_to_cash numeric(10,2);
-  v_payment_status public.payment_status;
-  v_payment_method public.payment_method;
-BEGIN
-  /* -----------------------------------------------------------
-     1️⃣ Sum up the pre-calculated values from order_items
-  ----------------------------------------------------------- */
-  SELECT 
-    COALESCE(SUM(oi.price_at_purchase * oi.quantity), 0),
-    COALESCE(SUM(oi.tax_amount), 0)
-  INTO v_subtotal, v_total_tax
-  FROM order_items oi
-  WHERE oi.order_id = p_order_id
-    AND oi.removed_by_agent = false;
-
-  v_total_amount := v_subtotal + v_total_tax;
-
-  /* -----------------------------------------------------------
-     2️⃣ Fetch Online Payment Data
-  ----------------------------------------------------------- */
-  SELECT 
-    COALESCE(amount_paid_online, 0), 
-    COALESCE(total_points_redeemed, 0),
-    online_payment_status,
-    payment_method
-  INTO 
-    v_amount_paid_online, 
-    v_points_redeemed,
-    v_payment_status,
-    v_payment_method
-  FROM orders
-  WHERE id = p_order_id;
-
-
-  -- 🆕 Convert points to cash (100 points = 1.00)
-  v_points_to_cash := v_points_redeemed / 100.0;
-
-/* -----------------------------------------------------------
-     3️⃣ Update the Order Table
-     Logic: Subtract the relevant credit based on the method used.
-  ----------------------------------------------------------- */
-  UPDATE orders
-  SET
-    subtotal_amount = v_subtotal,
-    tax_amount = v_total_tax,
-    service_charge_amount = 0, -- Maintain existing logic
-    total_amount = v_total_amount,
-    cash_balance_due = CASE 
-      -- If they used points, subtract the point value from the total
-      WHEN v_payment_method = 'points' THEN v_total_amount - v_points_to_cash
-      
-      -- If they used card and it was successful, subtract online paid amount
-      WHEN v_payment_method = 'card' AND v_payment_status = 'success' THEN v_total_amount - v_amount_paid_online
-      
-      -- Default: Customer owes the full amount in cash (cash_at_pickup)
-      -- ELSE v_total_amount 
-      ELSE 0
-    END,
-    updated_at = now()
-  WHERE id = p_order_id;
-END;$$;
-
-
-ALTER FUNCTION "public"."recalculate_order_total_old"("p_order_id" "uuid") OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "public"."referral_bonus_trigger"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'auth'
@@ -3603,103 +3640,6 @@ $$;
 
 
 ALTER FUNCTION "public"."referral_notifications_trigger"() OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_location_id" "uuid", "p_referral_code" "text" DEFAULT NULL::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
-    AS $$DECLARE
-    v_user_id uuid := auth.uid();
-    v_referrer_id uuid;
-    v_registration_fee numeric;
-    v_result jsonb;
-BEGIN
-    -- 1. Security Check
-    IF v_user_id IS NULL THEN
-        RAISE EXCEPTION 'Authentication required';
-    END IF;
-
-    -- 2. Validate Pickup Location and Get Fee
-    SELECT registration_fee INTO v_registration_fee
-    FROM pickup_locations
-    WHERE id = p_location_id AND is_active = true AND is_deleted = false;
-
-    IF v_registration_fee IS NULL THEN
-        RAISE EXCEPTION 'Invalid or inactive pickup location selected';
-    END IF;
-
-    -- 3. Upsert Profile (Including default location)
-    INSERT INTO public.profiles (
-        id, full_name, gender, date_of_birth, email, 
-        nationality, state, city, address, landmark, pincode,
-        default_pickup_location_id,is_registered, -- 🆕 Setting the default location
-        updated_at
-    )
-    VALUES (
-        v_user_id, p_full_name, p_gender, p_dob, p_email, 
-        p_nationality, p_state, p_city, p_address, p_landmark, p_pincode,
-        p_location_id,
-        true,
-        now()
-    )
-    ON CONFLICT (id) DO UPDATE SET
-        full_name = EXCLUDED.full_name,
-        gender = EXCLUDED.gender,
-        date_of_birth = EXCLUDED.date_of_birth,
-        email = EXCLUDED.email,
-        nationality = EXCLUDED.nationality,
-        state = EXCLUDED.state,
-        city = EXCLUDED.city,
-        address = EXCLUDED.address,
-        landmark = EXCLUDED.landmark,
-        pincode = EXCLUDED.pincode,
-        default_pickup_location_id = EXCLUDED.default_pickup_location_id,
-        is_registered = EXCLUDED.is_registered, 
-        updated_at = now();
-
-
-IF NOT EXISTS (
-    SELECT 1 FROM public.membership_payments 
-    WHERE user_id = v_user_id
-) THEN
-    INSERT INTO public.membership_payments (
-        user_id,
-        pickup_location_id,
-        amount,
-        status
-    )
-    VALUES (
-        v_user_id,
-        p_location_id,
-        v_registration_fee,
-        'initiated'
-    );
-END IF;
-
-    -- 5. Handle Referral Logic
-    IF p_referral_code IS NOT NULL AND p_referral_code <> '' THEN
-        SELECT id INTO v_referrer_id 
-        FROM profiles 
-        WHERE referral_code = p_referral_code AND id <> v_user_id;
-
-        IF v_referrer_id IS NOT NULL THEN
-            INSERT INTO public.referrals (referrer_id, referee_id, status, bonus_points_awarded)
-            VALUES (v_referrer_id, v_user_id, 'pending', 500)
-            ON CONFLICT (referrer_id, referee_id) DO NOTHING;
-        END IF;
-    END IF;
-
-    SELECT jsonb_build_object(
-        'status', 'success',
-        'message', 'User registered and membership payment initiated',
-        'registration_fee', v_registration_fee
-    ) INTO v_result;
-
-    RETURN v_result;
-END;$$;
-
-
-ALTER FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_location_id" "uuid", "p_referral_code" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text" DEFAULT NULL::"text", "p_coupon_code" "text" DEFAULT NULL::"text") RETURNS "jsonb"
@@ -3823,22 +3763,22 @@ BEGIN
     IF v_promo_successful THEN
         -- Successful Free Entry
         INSERT INTO public.membership_payments (
-            user_id, pickup_location_id, amount, status, 
+            user_id, amount, status, 
             payment_source, membership_from, membership_to, updated_at
         )
         VALUES (
-            v_user_id, p_location_id, 0.00, 'success', 
+            v_user_id, 0.00, 'success', 
             'coupon', v_start_date, v_end_date, now()
         );
     ELSE
         -- Standard Flow Entry
         IF NOT EXISTS (SELECT 1 FROM public.membership_payments WHERE user_id = v_user_id) THEN
             INSERT INTO public.membership_payments (
-                user_id, pickup_location_id, amount, status, 
+                user_id, amount, status, 
                 payment_source
             )
             VALUES (
-                v_user_id, p_location_id, v_registration_fee, 'initiated', 
+                v_user_id, v_registration_fee, 'initiated', 
                 'stripe'
             );
         END IF;
@@ -4129,7 +4069,7 @@ END;$$;
 ALTER FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."update_user_default_location_blocked"("p_location_id" "uuid") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
     AS $$DECLARE
@@ -4162,6 +4102,12 @@ BEGIN
     updated_at = now()
   WHERE id = v_user_id;
 
+  /* 4️⃣ Clear the User's Cart 🆕 */
+  -- Because pricing/stock is location-specific, existing cart items 
+  -- from the old location are now invalid.
+  DELETE FROM public.cart_items
+  WHERE user_id = v_user_id;
+
   /* 4️⃣ Return success feedback 🆕 */
   RETURN jsonb_build_object(
     'success', true,
@@ -4175,7 +4121,7 @@ BEGIN
 END;$$;
 
 
-ALTER FUNCTION "public"."update_user_default_location_blocked"("p_location_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid" DEFAULT NULL::"uuid", "p_name_en" "text" DEFAULT NULL::"text", "p_name_fr" "text" DEFAULT NULL::"text", "p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_quantity_label" "text" DEFAULT NULL::"text", "p_points_earned" integer DEFAULT NULL::integer, "p_image_url" "text" DEFAULT NULL::"text", "p_tax_id" "uuid" DEFAULT NULL::"uuid", "p_is_active" boolean DEFAULT true, "p_inventory" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "uuid"
@@ -4408,7 +4354,6 @@ CREATE TABLE IF NOT EXISTS "public"."membership_payments" (
     "auto_renew" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
     "updated_at" timestamp with time zone DEFAULT "now"(),
-    "pickup_location_id" "uuid",
     "payment_id" "uuid",
     "is_renewal" boolean DEFAULT false,
     "membership_from" "date",
@@ -5109,6 +5054,10 @@ CREATE OR REPLACE TRIGGER "before_insert_orders" BEFORE INSERT ON "public"."orde
 
 
 
+CREATE OR REPLACE TRIGGER "send-email-notification" AFTER INSERT ON "public"."notifications" FOR EACH ROW EXECUTE FUNCTION "supabase_functions"."http_request"('https://zudduouleeuqsoawbzmv.supabase.co/functions/v1/email-notify', 'POST', '{"Content-type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp1ZGR1b3VsZWV1cXNvYXdiem12Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NTk5MDQ4MywiZXhwIjoyMDgxNTY2NDgzfQ.wVMs3QNTQ9OE-A7pxaz4lVm1_NgEANgYrH7Qw-tWYRg"}', '{}', '5000');
+
+
+
 CREATE OR REPLACE TRIGGER "send-onesignal-notification" AFTER INSERT ON "public"."notifications" FOR EACH ROW EXECUTE FUNCTION "supabase_functions"."http_request"('https://zudduouleeuqsoawbzmv.supabase.co/functions/v1/notify-user', 'POST', '{"Content-type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp1ZGR1b3VsZWV1cXNvYXdiem12Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NTk5MDQ4MywiZXhwIjoyMDgxNTY2NDgzfQ.wVMs3QNTQ9OE-A7pxaz4lVm1_NgEANgYrH7Qw-tWYRg"}', '{}', '5000');
 
 
@@ -5173,11 +5122,6 @@ ALTER TABLE ONLY "public"."favorites"
 
 ALTER TABLE ONLY "public"."membership_payments"
     ADD CONSTRAINT "membership_payments_payment_id_fkey" FOREIGN KEY ("payment_id") REFERENCES "public"."stripe_payments"("id");
-
-
-
-ALTER TABLE ONLY "public"."membership_payments"
-    ADD CONSTRAINT "membership_payments_pickup_location_id_fkey" FOREIGN KEY ("pickup_location_id") REFERENCES "public"."pickup_locations"("id");
 
 
 
@@ -6081,9 +6025,15 @@ GRANT ALL ON FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date
 
 
 
-GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "anon";
-GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."get_product_detail"("p_product_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_product_detail"("p_product_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_product_detail"("p_product_id" "uuid") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") TO "service_role";
 
 
 
@@ -6225,12 +6175,6 @@ GRANT ALL ON FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") TO
 
 
 
-GRANT ALL ON FUNCTION "public"."recalculate_order_total_old"("p_order_id" "uuid") TO "anon";
-GRANT ALL ON FUNCTION "public"."recalculate_order_total_old"("p_order_id" "uuid") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."recalculate_order_total_old"("p_order_id" "uuid") TO "service_role";
-
-
-
 GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "anon";
 GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "service_role";
@@ -6240,12 +6184,6 @@ GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."referral_notifications_trigger"() TO "anon";
 GRANT ALL ON FUNCTION "public"."referral_notifications_trigger"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."referral_notifications_trigger"() TO "service_role";
-
-
-
-GRANT ALL ON FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_location_id" "uuid", "p_referral_code" "text") TO "anon";
-GRANT ALL ON FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_location_id" "uuid", "p_referral_code" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."register_customer"("p_full_name" "text", "p_gender" "public"."gender_type", "p_dob" "date", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_landmark" "text", "p_pincode" "text", "p_location_id" "uuid", "p_referral_code" "text") TO "service_role";
 
 
 
@@ -6278,9 +6216,9 @@ GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid"
 
 
 
-GRANT ALL ON FUNCTION "public"."update_user_default_location_blocked"("p_location_id" "uuid") TO "anon";
-GRANT ALL ON FUNCTION "public"."update_user_default_location_blocked"("p_location_id" "uuid") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."update_user_default_location_blocked"("p_location_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") TO "service_role";
 
 
 

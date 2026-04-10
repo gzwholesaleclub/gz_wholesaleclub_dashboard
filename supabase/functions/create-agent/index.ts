@@ -58,7 +58,7 @@ serve(async (req)=>{
     const { data: authUser, error: createErr } = await supabaseAdmin.auth.admin.createUser({
       email,
       password,
-      email_confirm: true
+      email_confirm: false
     });
     if (createErr) throw createErr;
     const newUserId = authUser.user.id;
