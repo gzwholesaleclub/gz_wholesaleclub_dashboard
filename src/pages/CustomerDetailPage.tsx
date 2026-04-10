@@ -15,6 +15,7 @@ import {
   Ban,
   UserCheck,
   CreditCard,
+  RefreshCw,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useReferrals } from "@/features/referral/useReferrals";
@@ -35,12 +36,12 @@ import { PAGE_SIZE } from "@/utils/constants";
 
 const CustomerDetailPage = () => {
   const { id } = useParams<{ id: string }>();
-  const { data: customer, isLoading, error } = useCustomer(id);
-  const { data: referralsData, isLoading: referralsLoading } = useReferrals(id);
-  const { data: ordersData, isLoading: ordersLoading } = useOrders(id);
-  const { data: pointTransactionsData, isLoading: pointTransactionsLoading } =
+  const { data: customer, isLoading, error, refetch: refetchCustomer, isFetching: isFetchingCustomer } = useCustomer(id);
+  const { data: referralsData, isLoading: referralsLoading, refetch: refetchReferrals, isFetching: isFetchingReferrals } = useReferrals(id);
+  const { data: ordersData, isLoading: ordersLoading, refetch: refetchOrders, isFetching: isFetchingOrders } = useOrders(id);
+  const { data: pointTransactionsData, isLoading: pointTransactionsLoading, refetch: refetchPointTransactions, isFetching: isFetchingPointTransactions } =
     usePointTransactions(id);
-  const { data: membershipData, isLoading: membershipLoading } =
+  const { data: membershipData, isLoading: membershipLoading, refetch: refetchMembership, isFetching: isFetchingMembership } =
     useMembershipPayments(id);
   const blockUnblockUser = useBlockUnblockUser();
   const [showBlockDialog, setShowBlockDialog] = useState(false);
@@ -234,6 +235,18 @@ const CustomerDetailPage = () => {
               <div className="space-y-8">
                 {/* App-Specific Information Section */}
                 <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                  <div className="px-6 py-4 border-b border-gray-50 flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-gray-900">Summary Information</h3>
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="h-8 w-8 text-gray-400 hover:text-primary transition-colors"
+                      onClick={() => refetchCustomer()}
+                      disabled={isFetchingCustomer}
+                    >
+                      <RefreshCw className={`h-4 w-4 ${isFetchingCustomer ? 'animate-spin' : ''}`} />
+                    </Button>
+                  </div>
                   <div className="px-6 py-5">
                     <dl className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
                       <div>
@@ -439,7 +452,7 @@ const CustomerDetailPage = () => {
 
                 {/* Membership History Section */}
                 <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-cyan-50 to-blue-50">
+                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-cyan-50 to-blue-50 flex items-center justify-between">
                     <div className="flex items-center">
                       <div className="bg-cyan-100 rounded-lg p-3 mr-4">
                         <CreditCard className="h-6 w-6 text-cyan-600" />
@@ -453,6 +466,15 @@ const CustomerDetailPage = () => {
                         </p>
                       </div>
                     </div>
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="h-9 w-9 text-cyan-600/50 hover:text-cyan-600 hover:bg-cyan-100/50 transition-colors"
+                      onClick={() => refetchMembership()}
+                      disabled={isFetchingMembership}
+                    >
+                      <RefreshCw className={`h-5 w-5 ${isFetchingMembership ? 'animate-spin' : ''}`} />
+                    </Button>
                   </div>
 
                   <div className="px-6 py-6">
@@ -477,22 +499,29 @@ const CustomerDetailPage = () => {
 
                 {/* Referrals Section */}
                 <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-green-50 to-emerald-50">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center">
-                        <div className="bg-green-100 rounded-lg p-3 mr-4">
-                          <Users className="h-6 w-6 text-green-600" />
-                        </div>
-                        <div>
-                          <h2 className="text-xl font-semibold text-gray-900">
-                            Referral Activity
-                          </h2>
-                          <p className="mt-1 text-sm text-gray-600">
-                            Track customer referrals and rewards
-                          </p>
-                        </div>
+                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-green-50 to-emerald-50 flex items-center justify-between">
+                    <div className="flex items-center">
+                      <div className="bg-green-100 rounded-lg p-3 mr-4">
+                        <Users className="h-6 w-6 text-green-600" />
+                      </div>
+                      <div>
+                        <h2 className="text-xl font-semibold text-gray-900">
+                          Referral Activity
+                        </h2>
+                        <p className="mt-1 text-sm text-gray-600">
+                          Track customer referrals and rewards
+                        </p>
                       </div>
                     </div>
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="h-9 w-9 text-green-600/50 hover:text-green-600 hover:bg-green-100/50 transition-colors"
+                      onClick={() => refetchReferrals()}
+                      disabled={isFetchingReferrals}
+                    >
+                      <RefreshCw className={`h-5 w-5 ${isFetchingReferrals ? 'animate-spin' : ''}`} />
+                    </Button>
                   </div>
 
                   <div className="px-6 py-6">
@@ -515,7 +544,7 @@ const CustomerDetailPage = () => {
 
                 {/* Orders Section */}
                 <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-orange-50 to-amber-50">
+                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-orange-50 to-amber-50 flex items-center justify-between">
                     <div className="flex items-center">
                       <div className="bg-orange-100 rounded-lg p-3 mr-4">
                         <ShoppingCart className="h-6 w-6 text-orange-600" />
@@ -529,6 +558,15 @@ const CustomerDetailPage = () => {
                         </p>
                       </div>
                     </div>
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="h-9 w-9 text-orange-600/50 hover:text-orange-600 hover:bg-orange-100/50 transition-colors"
+                      onClick={() => refetchOrders()}
+                      disabled={isFetchingOrders}
+                    >
+                      <RefreshCw className={`h-5 w-5 ${isFetchingOrders ? 'animate-spin' : ''}`} />
+                    </Button>
                   </div>
 
                   <div className="px-6 py-6">
@@ -594,7 +632,7 @@ const CustomerDetailPage = () => {
 
                 {/* Point Transactions Section */}
                 <section className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-purple-50 to-pink-50">
+                  <div className="px-6 py-5 border-b border-gray-200 bg-gradient-to-r from-purple-50 to-pink-50 flex items-center justify-between">
                     <div className="flex items-center">
                       <div className="bg-purple-100 rounded-lg p-3 mr-4">
                         <Coins className="h-6 w-6 text-purple-600" />
@@ -608,6 +646,15 @@ const CustomerDetailPage = () => {
                         </p>
                       </div>
                     </div>
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="h-9 w-9 text-purple-600/50 hover:text-purple-600 hover:bg-purple-100/50 transition-colors"
+                      onClick={() => refetchPointTransactions()}
+                      disabled={isFetchingPointTransactions}
+                    >
+                      <RefreshCw className={`h-5 w-5 ${isFetchingPointTransactions ? 'animate-spin' : ''}`} />
+                    </Button>
                   </div>
 
                   <div className="px-6 py-6">
