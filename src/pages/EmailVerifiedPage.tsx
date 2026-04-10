@@ -1,6 +1,15 @@
 import { CheckCircle2 } from "lucide-react";
+import { useEffect } from "react";
+import { supabase } from "@/lib/supabase";
 
 const EmailVerifiedPage = () => {
+  useEffect(() => {
+    const clearSession = async () => {
+      await supabase.auth.signOut();
+      // Also clear any other local storage if needed, but signOut should handle auth
+    };
+    clearSession();
+  }, []);
 
   return (
     <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10 bg-slate-50">
