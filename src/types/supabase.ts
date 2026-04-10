@@ -252,6 +252,51 @@ export type Database = {
           },
         ]
       }
+      membership_config: {
+        Row: {
+          id: number
+          membership_fee: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          id: number
+          membership_fee?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          id?: number
+          membership_fee?: number | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
+      membership_coupon: {
+        Row: {
+          id: number
+          promo_code: string | null
+          promo_current_usage: number
+          promo_is_active: boolean | null
+          promo_max_usage: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          id: number
+          promo_code?: string | null
+          promo_current_usage?: number
+          promo_is_active?: boolean | null
+          promo_max_usage?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          id?: number
+          promo_code?: string | null
+          promo_current_usage?: number
+          promo_is_active?: boolean | null
+          promo_max_usage?: number | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       membership_payments: {
         Row: {
           amount: number
@@ -262,6 +307,7 @@ export type Database = {
           membership_from: string | null
           membership_to: string | null
           payment_id: string | null
+          payment_source: string | null
           pickup_location_id: string | null
           status: Database["public"]["Enums"]["payment_status"] | null
           updated_at: string | null
@@ -276,6 +322,7 @@ export type Database = {
           membership_from?: string | null
           membership_to?: string | null
           payment_id?: string | null
+          payment_source?: string | null
           pickup_location_id?: string | null
           status?: Database["public"]["Enums"]["payment_status"] | null
           updated_at?: string | null
@@ -290,6 +337,7 @@ export type Database = {
           membership_from?: string | null
           membership_to?: string | null
           payment_id?: string | null
+          payment_source?: string | null
           pickup_location_id?: string | null
           status?: Database["public"]["Enums"]["payment_status"] | null
           updated_at?: string | null
@@ -802,7 +850,6 @@ export type Database = {
           is_deleted: boolean | null
           name: string
           name_fr: string | null
-          registration_fee: number | null
         }
         Insert: {
           address: string
@@ -813,7 +860,6 @@ export type Database = {
           is_deleted?: boolean | null
           name: string
           name_fr?: string | null
-          registration_fee?: number | null
         }
         Update: {
           address?: string
@@ -824,7 +870,6 @@ export type Database = {
           is_deleted?: boolean | null
           name?: string
           name_fr?: string | null
-          registration_fee?: number | null
         }
         Relationships: []
       }
@@ -1053,24 +1098,30 @@ export type Database = {
           created_at: string | null
           id: string
           pickup_location_id: string
+          price: number | null
           product_id: string
-          stock_quantity: number
+          stock_mode: Database["public"]["Enums"]["inventory_mode"] | null
+          stock_quantity: number | null
           updated_at: string | null
         }
         Insert: {
           created_at?: string | null
           id?: string
           pickup_location_id: string
+          price?: number | null
           product_id: string
-          stock_quantity?: number
+          stock_mode?: Database["public"]["Enums"]["inventory_mode"] | null
+          stock_quantity?: number | null
           updated_at?: string | null
         }
         Update: {
           created_at?: string | null
           id?: string
           pickup_location_id?: string
+          price?: number | null
           product_id?: string
-          stock_quantity?: number
+          stock_mode?: Database["public"]["Enums"]["inventory_mode"] | null
+          stock_quantity?: number | null
           updated_at?: string | null
         }
         Relationships: [
@@ -1177,7 +1228,6 @@ export type Database = {
           name_en: string
           name_fr: string
           points_earned: number | null
-          price: number
           quantity_label: string | null
           tax_id: string | null
           updated_at: string | null
@@ -1193,7 +1243,6 @@ export type Database = {
           name_en: string
           name_fr: string
           points_earned?: number | null
-          price: number
           quantity_label?: string | null
           tax_id?: string | null
           updated_at?: string | null
@@ -1209,7 +1258,6 @@ export type Database = {
           name_en?: string
           name_fr?: string
           points_earned?: number | null
-          price?: number
           quantity_label?: string | null
           tax_id?: string | null
           updated_at?: string | null
@@ -1252,15 +1300,15 @@ export type Database = {
           blocked: boolean
           city: string | null
           created_at: string | null
-          date_of_birth: string | null
           default_pickup_location_id: string | null
           email: string | null
+          first_name: string | null
           full_name: string | null
           gender: Database["public"]["Enums"]["gender_type"] | null
           id: string
           is_deleted: boolean | null
           is_registered: boolean
-          landmark: string | null
+          last_name: string | null
           membership_end_date: string | null
           membership_id: string
           membership_start_date: string | null
@@ -1269,7 +1317,7 @@ export type Database = {
             | null
           membership_type: Database["public"]["Enums"]["membership_type"] | null
           nationality: string | null
-          pincode: string | null
+          postal_code: string | null
           preferred_language:
             | Database["public"]["Enums"]["language_type"]
             | null
@@ -1286,15 +1334,15 @@ export type Database = {
           blocked?: boolean
           city?: string | null
           created_at?: string | null
-          date_of_birth?: string | null
           default_pickup_location_id?: string | null
           email?: string | null
+          first_name?: string | null
           full_name?: string | null
           gender?: Database["public"]["Enums"]["gender_type"] | null
           id: string
           is_deleted?: boolean | null
           is_registered?: boolean
-          landmark?: string | null
+          last_name?: string | null
           membership_end_date?: string | null
           membership_id?: string
           membership_start_date?: string | null
@@ -1305,7 +1353,7 @@ export type Database = {
             | Database["public"]["Enums"]["membership_type"]
             | null
           nationality?: string | null
-          pincode?: string | null
+          postal_code?: string | null
           preferred_language?:
             | Database["public"]["Enums"]["language_type"]
             | null
@@ -1322,15 +1370,15 @@ export type Database = {
           blocked?: boolean
           city?: string | null
           created_at?: string | null
-          date_of_birth?: string | null
           default_pickup_location_id?: string | null
           email?: string | null
+          first_name?: string | null
           full_name?: string | null
           gender?: Database["public"]["Enums"]["gender_type"] | null
           id?: string
           is_deleted?: boolean | null
           is_registered?: boolean
-          landmark?: string | null
+          last_name?: string | null
           membership_end_date?: string | null
           membership_id?: string
           membership_start_date?: string | null
@@ -1341,7 +1389,7 @@ export type Database = {
             | Database["public"]["Enums"]["membership_type"]
             | null
           nationality?: string | null
-          pincode?: string | null
+          postal_code?: string | null
           preferred_language?:
             | Database["public"]["Enums"]["language_type"]
             | null
@@ -1598,6 +1646,7 @@ export type Database = {
           created_at: string | null
           id: string
           is_active: boolean | null
+          is_deleted: boolean
           name: string
           percentage: number
         }
@@ -1605,6 +1654,7 @@ export type Database = {
           created_at?: string | null
           id?: string
           is_active?: boolean | null
+          is_deleted?: boolean
           name: string
           percentage: number
         }
@@ -1612,6 +1662,7 @@ export type Database = {
           created_at?: string | null
           id?: string
           is_active?: boolean | null
+          is_deleted?: boolean
           name?: string
           percentage?: number
         }
@@ -1915,6 +1966,23 @@ export type Database = {
         }
         Returns: Json
       }
+      register_customer_v2: {
+        Args: {
+          p_address: string
+          p_city: string
+          p_coupon_code?: string
+          p_email: string
+          p_first_name: string
+          p_gender: Database["public"]["Enums"]["gender_type"]
+          p_last_name: string
+          p_location_id: string
+          p_nationality: string
+          p_postal_code: string
+          p_referral_code?: string
+          p_state: string
+        }
+        Returns: Json
+      }
       resolve_alternative_product: {
         Args: { p_action: string; p_request_id: string }
         Returns: undefined
@@ -1948,16 +2016,20 @@ export type Database = {
           p_name_en?: string
           p_name_fr?: string
           p_points_earned?: number
-          p_price?: number
           p_quantity_label?: string
           p_tax_id?: string
         }
         Returns: string
       }
+      validate_membership_coupon: {
+        Args: { p_coupon_code: string }
+        Returns: boolean
+      }
     }
     Enums: {
       alternative_request_status: "pending" | "resolved"
-      gender_type: "male" | "female"
+      gender_type: "male" | "female" | "others"
+      inventory_mode: "tracked" | "in_stock" | "out_stock"
       language_type: "en" | "fr"
       membership_status: "pending_payment" | "active" | "expired" | "cancelled"
       membership_type: "none" | "regular" | "silver_prepay" | "gold_prepay"
@@ -2134,7 +2206,8 @@ export const Constants = {
   public: {
     Enums: {
       alternative_request_status: ["pending", "resolved"],
-      gender_type: ["male", "female"],
+      gender_type: ["male", "female", "others"],
+      inventory_mode: ["tracked", "in_stock", "out_stock"],
       language_type: ["en", "fr"],
       membership_status: ["pending_payment", "active", "expired", "cancelled"],
       membership_type: ["none", "regular", "silver_prepay", "gold_prepay"],

@@ -1,17 +1,77 @@
 // features/agent/AgentColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Edit, Ban, UserCheck, Key } from "lucide-react";
+import { Edit, Ban, UserCheck, Key, Mail } from "lucide-react";
 import { AgentForm } from "./AgentForm";
 import { ResetAgentPasswordForm } from "./ResetAgentPasswordForm";
 import { useBlockUnblockUser } from "@/features/auth/useBlockUnblockUser";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useState } from "react";
 import type { Tables } from "../../types/supabase";
+import { toast } from "sonner";
+import { supabase } from "@/lib/supabase";
+import { Badge } from "@/components/ui/badge";
 
 type Agent = Tables<"profiles"> & {
   pickup_locations: Tables<"pickup_locations"> | null;
 };
+
+interface VerificationStatusCellProps {
+  agent: Agent;
+}
+
+function VerificationStatusCell({ agent }: VerificationStatusCellProps) {
+  const [isResending, setIsResending] = useState(false);
+  const isVerified = (agent as any).is_email_verified;
+
+  const handleResendVerification = async () => {
+    if (!agent.email) return;
+    
+    setIsResending(true);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: agent.email,
+        options: {
+          emailRedirectTo: `${window.location.origin}/login`,
+        }
+      });
+
+      if (error) throw error;
+      toast.success("Verification email resent successfully");
+    } catch (error: any) {
+      toast.error(error.message || "Failed to resend verification email");
+    } finally {
+      setIsResending(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      {isVerified ? (
+        <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200 py-0 h-5">
+          Email Verified
+        </Badge>
+      ) : (
+        <>
+          <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 py-0 h-5">
+            Not Verified
+          </Badge>
+          <Button 
+            variant="ghost" 
+            size="sm" 
+            className="h-7 w-7 p-0"
+            title="Resend Verification Email"
+            onClick={handleResendVerification}
+            disabled={isResending}
+          >
+            <Mail className={`h-4 w-4 ${isResending ? 'animate-pulse' : ''}`} />
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
 
 function AgentActions({ agent }: { agent: Agent }) {
   const blockUnblockUser = useBlockUnblockUser();
@@ -87,6 +147,11 @@ export const AgentColumns: ColumnDef<Agent>[] = [
   {
     accessorKey: "email",
     header: "Agent Email",
+  },
+  {
+    id: "verification",
+    header: "Email Verification",
+    cell: ({ row }) => <VerificationStatusCell agent={row.original} />,
   },
   {
     accessorKey: "assigned_location_id",

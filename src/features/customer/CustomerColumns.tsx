@@ -1,8 +1,8 @@
 // features/customers/customerColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Edit, Eye } from "lucide-react";
-import { CustomerForm } from "./CustomerForm";
+import { Eye } from "lucide-react";
+// import { CustomerForm } from "./CustomerForm";
 import type { Tables } from "../../types/supabase";
 import { Link } from "react-router";
 
@@ -13,11 +13,11 @@ function CustomerActions({ customer }: { customer: Customer }) {
   return (
     <>
       <div className="flex items-center space-x-2">
-        <CustomerForm id={customer.id}>
+        {/* <CustomerForm id={customer.id}>
           <Button variant="ghost" size="sm">
             <Edit className="h-4 w-4" />
           </Button>
-        </CustomerForm>
+        </CustomerForm> */}
         
         <Button variant="ghost" size="sm" asChild>
           <Link to={`/dashboard/customers/${customer.id}`}>

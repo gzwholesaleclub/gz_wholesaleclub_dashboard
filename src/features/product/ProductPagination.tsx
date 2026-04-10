@@ -1,4 +1,3 @@
-// components/ProductPagination.tsx
 import { Button } from "@/components/ui/button";
 import { useSearchParams } from "react-router";
 

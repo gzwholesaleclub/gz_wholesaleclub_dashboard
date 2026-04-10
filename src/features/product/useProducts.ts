@@ -5,9 +5,7 @@ import { PAGE_SIZE } from "../../utils/constants";
 
 // 👇 import ONLY from generated types
 import type {
-  Tables,
-  TablesInsert,
-  TablesUpdate,
+  Tables
 } from "../../types/supabase";
 
 /* ------------------------------------------------- */
@@ -23,8 +21,6 @@ type ProductWithRelations = Product & {
     name_en: string | null;
   } | null;
 };
-type ProductInsert = TablesInsert<"products">;
-type ProductUpdate = TablesUpdate<"products">;
 export type ProductWithInventory = Product & {
   product_inventory: (Tables<"product_inventory"> & { pickup_locations: { name: string } })[];
 };
@@ -132,61 +128,6 @@ export function useProductWithInventory(id?: string,options?: object) {
   });
 }
 
-/* ------------------------------------------------- */
-/* ➕ CREATE PRODUCT                                */
-/* ------------------------------------------------- */
-export function useCreateProduct() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (payload: ProductInsert) => {
-      const { data, error } = await supabase
-        .from("products")
-        .insert(payload)
-        .select()
-        .maybeSingle();
-
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["products"] });
-      queryClient.invalidateQueries({ queryKey: ["all-products"] });
-    },
-  });
-}
-
-/* ------------------------------------------------- */
-/* ✏️ UPDATE PRODUCT                               */
-/* ------------------------------------------------- */
-export function useUpdateProduct() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({
-      id,
-      updates,
-    }: {
-      id: string;
-      updates: ProductUpdate;
-    }) => {
-      const { data, error } = await supabase
-        .from("products")
-        .update(updates)
-        .eq("id", id)
-        .select()
-        .maybeSingle();
-
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: (_, { id }) => {
-      queryClient.invalidateQueries({ queryKey: ["products"] });
-      queryClient.invalidateQueries({ queryKey: ["product", id] });
-      queryClient.invalidateQueries({ queryKey: ["all-products"] });
-    },
-  });
-}
 
 /* ------------------------------------------------- */
 /* 🔃 UPSERT PRODUCT WITH INVENTORY (RPC)           */
@@ -201,13 +142,12 @@ export function useUpsertProductWithInventory() {
       p_name_fr: string;
       p_brand_id: string;
       p_category_id: string;
-      p_price: number;
       p_quantity_label?: string;
       p_points_earned?: number;
       p_image_url: string;
       p_tax_id?: string | null;
       p_is_active: boolean;
-      p_inventory: { pickup_location_id: string; stock_quantity: number }[];
+      p_inventory: { pickup_location_id: string; stock_quantity: number | null; price: number; stock_mode: "tracked" | "in_stock" | "out_stock" }[];
     }) => {
       const { data, error } = await supabase.rpc("upsert_product_with_inventory", payload);
 

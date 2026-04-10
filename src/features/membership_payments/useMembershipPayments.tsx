@@ -9,8 +9,8 @@ import type {
 
 
 export type MembershipPayment = Tables<"membership_payments"> & {
-  profiles?: { full_name: string | null } | null;
-  stripe_payments?: {
+  profiles: { full_name: string | null } | null;
+  stripe_payments: {
     status: string;
     stripe_payment_intent_id: string;
   } | null;

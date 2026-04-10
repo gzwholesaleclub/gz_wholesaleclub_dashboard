@@ -12,6 +12,7 @@ import { supabase } from "@/lib/supabase";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { getStartOfMonth, getToday, formatDate as formatDateUtil, formatDateToISO } from "@/utils/date";
+import { exportToExcel } from "@/utils/excel";
 
 export function PointsLedgerTable() {
   const [startDate, setStartDate] = useState(getStartOfMonth());
@@ -20,7 +21,8 @@ export function PointsLedgerTable() {
   const [locationId, setLocationId] = useState<string | undefined>();
   const [transactionType, setTransactionType] = useState<string | undefined>();
   const [page, setPage] = useState(1);
-  const [isExporting, setIsExporting] = useState(false);
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   const pageSize = 20;
 
   const { data: locations = [] } = useAllPickupLocations();
@@ -88,7 +90,7 @@ export function PointsLedgerTable() {
 
   const handleExportPDF = async () => {
     try {
-      setIsExporting(true);
+      setIsExportingPDF(true);
 
       const { data, error } = await supabase.rpc("get_points_report", {
         p_date_from: startDate || null,
@@ -153,7 +155,48 @@ export function PointsLedgerTable() {
       console.error("Export error:", err);
       alert(`Error exporting PDF: ${err.message}`);
     } finally {
-      setIsExporting(false);
+      setIsExportingPDF(false);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    try {
+      setIsExportingExcel(true);
+
+      const { data, error } = await supabase.rpc("get_points_report", {
+        p_date_from: startDate || null,
+        p_date_to: endDate || null,
+        p_location_id: locationId === "all" ? null : locationId || null,
+        p_transaction_type: transactionType === "all" ? null : transactionType || null,
+        p_page: 1,
+        p_page_size: 999999,
+      });
+
+      if (error) throw error;
+
+      const exportData = data?.data || [];
+
+      if (!exportData.length) {
+        alert("No data available to export.");
+        return;
+      }
+
+      const excelData = exportData.map((row: any) => ({
+        "Member ID": row.membership_id,
+        "Customer": row.customer_name,
+        "Type": row.transaction_type,
+        "Points": row.point,
+        "Order": row.related_order_number || "-",
+        "Description": row.description,
+        "Date": formatDateUtil(row.created_at),
+      }));
+
+      exportToExcel(excelData, `Points_Ledger_${startDate}_to_${endDate}`, "Points");
+    } catch (err: any) {
+      console.error("Export error:", err);
+      alert(`Error exporting Excel: ${err.message}`);
+    } finally {
+      setIsExportingExcel(false);
     }
   };
 
@@ -223,15 +266,27 @@ export function PointsLedgerTable() {
           </Select>
         </div>
 
-        <Button
-          variant="outline"
-          className="h-10 ml-auto rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
-          onClick={handleExportPDF}
-          disabled={isExporting}
-        >
-          {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-          {isExporting ? "Exporting..." : "Export PDF"}
-        </Button>
+        <div className="flex gap-2 ml-auto">
+          <Button
+            variant="outline"
+            className="h-10 rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
+            onClick={handleExportPDF}
+            disabled={isExportingPDF}
+          >
+            {isExportingPDF ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {isExportingPDF ? "Exporting..." : "Export PDF"}
+          </Button>
+
+          <Button
+            variant="outline"
+            className="h-10 rounded-xl border-gray-200 hover:bg-gray-50 gap-2 px-6 font-bold text-gray-700"
+            onClick={handleExportExcel}
+            disabled={isExportingExcel}
+          >
+            {isExportingExcel ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {isExportingExcel ? "Exporting..." : "Export Excel"}
+          </Button>
+        </div>
       </div>
 
       {/* Inline Date Presets */}
