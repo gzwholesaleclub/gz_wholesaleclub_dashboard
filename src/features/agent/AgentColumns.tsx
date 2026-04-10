@@ -33,7 +33,7 @@ function VerificationStatusCell({ agent }: VerificationStatusCellProps) {
         type: 'signup',
         email: agent.email,
         options: {
-          emailRedirectTo: `${window.location.origin}/login`,
+          emailRedirectTo: "https://admin.gzwholesaleclub.com/email-verified",
         }
       });
 
