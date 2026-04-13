@@ -92,7 +92,7 @@ ALTER TYPE "public"."alternative_request_status" OWNER TO "postgres";
 CREATE TYPE "public"."gender_type" AS ENUM (
     'male',
     'female',
-    'others'
+    'other'
 );
 
 
@@ -170,7 +170,8 @@ CREATE TYPE "public"."order_status" AS ENUM (
     'completed',
     'cancelled',
     'rejected',
-    'initiated'
+    'initiated',
+    'payment_failed'
 );
 
 
@@ -865,15 +866,27 @@ BEGIN
       p.name_fr,
       b.name_en AS brand_name, -- 🆕 Added brand name field
       p.image_url,
-      pi.price,
+      p.points_earned,
+      pi.price as price, 
+      get_product_offer_price(p.id,v_location_id) AS offer_price,
       p.quantity_label,
-      pi.stock_quantity
+      COALESCE(pi.stock_quantity, 0) AS stock_quantity,
+      pi.stock_mode,
+      po.offer_type, 
+      po.offer_value,
+      CASE 
+        WHEN pi.stock_mode = 'in_stock' THEN true
+        WHEN pi.stock_mode = 'out_stock' THEN false
+        ELSE COALESCE(pi.stock_quantity, 0) > 0 
+      END as is_available
     FROM products p
     INNER JOIN product_inventory pi ON pi.product_id = p.id 
       AND pi.pickup_location_id = v_location_id 
     LEFT JOIN brands b ON b.id = p.brand_id -- 🆕 Added join to brands table
+    LEFT JOIN product_offers po
+      ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
+      AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
     WHERE pi.pickup_location_id = v_location_id
-      AND pi.stock_quantity > 0
       AND p.is_active = true
       AND p.is_deleted = false
       -- 3. Apply search filter if provided
@@ -1242,32 +1255,45 @@ BEGIN
       USING HINT = 'Please select a default pickup location in your profile settings before checkout.';
   END IF;
 
-  /* -----------------------------------------------------------
-     2️⃣ Stock Validation Logic
+/* -----------------------------------------------------------
+     2️⃣ Updated Stock Validation Logic
   ----------------------------------------------------------- */
   SELECT 
     p.name_en, 
     ci.quantity as requested, 
-    COALESCE(pi.stock_quantity, 0) as available
+    COALESCE(pi.stock_quantity, 0) as available,
+    pi.stock_mode
   INTO v_insufficient_item
   FROM cart_items ci
   JOIN products p ON p.id = ci.product_id
   LEFT JOIN product_inventory pi 
     ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id
   WHERE ci.user_id = v_user_id
-    AND (pi.stock_quantity IS NULL OR pi.stock_quantity < ci.quantity)
+    AND (
+      -- Case 1: Mode is 'out_stock' (Always fails)
+      pi.stock_mode = 'out_stock' 
+      OR 
+      -- Case 2: Mode is 'tracked' and quantity is not enough
+      (pi.stock_mode = 'tracked' AND (pi.stock_quantity IS NULL OR pi.stock_quantity < ci.quantity))
+      OR
+      -- Case 3: No inventory record exists at all for this location
+      pi.stock_mode IS NULL
+    )
   LIMIT 1;
 
   IF v_insufficient_item.name_en IS NOT NULL THEN
     RAISE EXCEPTION 'ERR_STOCK_INSUFFICIENT' 
       USING HINT = CASE 
-        WHEN v_insufficient_item.available = 0 
-          THEN v_insufficient_item.name_en || ' not available in your location'
-        ELSE 'Only ' || v_insufficient_item.available || ' available in your location'
+        WHEN v_insufficient_item.stock_mode = 'out_stock' OR v_insufficient_item.available = 0 
+          THEN v_insufficient_item.name_en || ' is currently out of stock at your location'
+        WHEN v_insufficient_item.stock_mode IS NULL
+          THEN v_insufficient_item.name_en || ' is not carried at this location'
+        ELSE 'Only ' || v_insufficient_item.available || ' units available for ' || v_insufficient_item.name_en
       END,
       DETAIL = jsonb_build_object(
         'product_name', v_insufficient_item.name_en,
-        'available_qty', v_insufficient_item.available
+        'available_qty', v_insufficient_item.available,
+        'mode', v_insufficient_item.stock_mode
       )::text;
   END IF;
 
@@ -2729,6 +2755,26 @@ $$;
 ALTER FUNCTION "public"."get_user_role"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."handle_email_verification_update"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    AS $$
+begin
+  if (new.email_confirmed_at is not distinct from old.email_confirmed_at) then
+    return new;
+  end if;
+
+  update public.profiles
+  set is_email_verified = (new.email_confirmed_at is not null)
+  where id = new.id;
+  
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."handle_email_verification_update"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."handle_new_user"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -3125,28 +3171,40 @@ BEGIN
       USING HINT = 'Please select a pickup location in your profile before placing an order.';
   END IF;
 
-  /* ----------------------------------------
-     1️⃣ Stock Validation (Pre-order check)
+/* ----------------------------------------
+     1️⃣ Updated Stock Validation (Pre-order check)
   ---------------------------------------- */
   SELECT 
     p.name_en, 
     ci.quantity as requested, 
-    COALESCE(pi.stock_quantity, 0) as available
+    COALESCE(pi.stock_quantity, 0) as available,
+    pi.stock_mode
   INTO v_insufficient_item
   FROM cart_items ci
   JOIN products p ON p.id = ci.product_id
   LEFT JOIN product_inventory pi 
     ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id
   WHERE ci.user_id = v_user_id
-    AND (pi.stock_quantity IS NULL OR pi.stock_quantity < ci.quantity)
+    AND (
+      -- Block if explicitly set to out_stock
+      pi.stock_mode = 'out_stock' 
+      OR 
+      -- Block if tracked and quantity is insufficient
+      (pi.stock_mode = 'tracked' AND (pi.stock_quantity IS NULL OR pi.stock_quantity < ci.quantity))
+      OR
+      -- Block if product is not even listed for this location
+      pi.stock_mode IS NULL
+    )
   LIMIT 1;
 
   IF v_insufficient_item.name_en IS NOT NULL THEN
     RAISE EXCEPTION 'ERR_STOCK_INSUFFICIENT' 
       USING HINT = CASE 
-        WHEN v_insufficient_item.available = 0 
-          THEN v_insufficient_item.name_en || ' is not available in your selected location'
-        ELSE 'Only ' || v_insufficient_item.available || ' available for ' || v_insufficient_item.name_en
+        WHEN v_insufficient_item.stock_mode = 'out_stock' 
+          THEN v_insufficient_item.name_en || ' is currently out of stock at this location.'
+        WHEN v_insufficient_item.stock_mode IS NULL
+          THEN v_insufficient_item.name_en || ' is not available at this pickup point.'
+        ELSE 'Only ' || v_insufficient_item.available || ' units available for ' || v_insufficient_item.name_en
       END;
   END IF;
 
@@ -3826,6 +3884,7 @@ CREATE OR REPLACE FUNCTION "public"."resolve_alternative_product"("p_request_id"
   v_qty int;
   v_loc_id uuid;
   v_stock int;
+  v_stock_mode text;
   v_prod_name text;
   v_msg text;
 BEGIN
@@ -3867,18 +3926,38 @@ BEGIN
   /* 2️⃣ Handle Accept/Reject Logic */
   IF p_action = 'accept' THEN
     -- Stock Check
-    SELECT stock_quantity INTO v_stock
+    -- SELECT stock_quantity INTO v_stock
+    -- FROM product_inventory
+    -- WHERE product_id = v_prod_id AND pickup_location_id = v_loc_id;
+
+    -- IF COALESCE(v_stock, 0) < v_qty THEN
+    --   RAISE EXCEPTION 'Item % is no longer available in the required quantity.', v_prod_name;
+    -- END IF;
+    /* -----------------------------------------------------------
+       2️⃣ Updated Stock Validation for Alternative Product
+    ----------------------------------------------------------- */
+    SELECT stock_quantity, stock_mode INTO v_stock, v_stock_mode
     FROM product_inventory
     WHERE product_id = v_prod_id AND pickup_location_id = v_loc_id;
 
-    IF COALESCE(v_stock, 0) < v_qty THEN
-      RAISE EXCEPTION 'Item % is no longer available in the required quantity.', v_prod_name;
+    -- Block if the item is no longer available based on its mode
+    IF (
+      -- Case 1: Mode is 'out_stock'
+      v_stock_mode = 'out_stock' 
+      OR 
+      -- Case 2: Mode is 'tracked' and quantity dropped below requested amount
+      (v_stock_mode = 'tracked' AND (v_stock IS NULL OR v_stock < v_qty))
+      OR
+      -- Case 3: Inventory record was deleted/missing
+      v_stock_mode IS NULL
+    ) THEN
+      RAISE EXCEPTION 'Item % is no longer available in the required quantity at this location.', v_prod_name;
     END IF;
 
     -- Add to Order Items
     INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase, points_earned_at_purchase, tax_amount)
-    SELECT v_order_id, p.id, v_qty, get_product_offer_price(p.id), p.points_earned,
-           ROUND((get_product_offer_price(p.id) * v_qty) * (COALESCE(t.percentage, 0) / 100), 2)
+    SELECT v_order_id, p.id, v_qty, get_product_offer_price(p.id,v_loc_id), p.points_earned,
+           ROUND((get_product_offer_price(p.id,v_loc_id) * v_qty) * (COALESCE(t.percentage, 0) / 100), 2)
     FROM products p LEFT JOIN taxes t ON t.id = p.tax_id WHERE p.id = v_prod_id;
 
     -- Refresh Totals
@@ -4521,7 +4600,8 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "is_registered" boolean DEFAULT false NOT NULL,
     "postal_code" "text",
     "first_name" "text",
-    "last_name" "text"
+    "last_name" "text",
+    "is_email_verified" boolean DEFAULT false
 );
 
 
@@ -4699,7 +4779,7 @@ CREATE TABLE IF NOT EXISTS "public"."product_inventory" (
     "updated_at" timestamp with time zone DEFAULT "now"(),
     "price" numeric,
     "stock_mode" "public"."inventory_mode" DEFAULT 'tracked'::"public"."inventory_mode",
-    CONSTRAINT "check_stock_mode_quantity" CHECK (((("stock_mode" = 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NOT NULL) AND ("stock_quantity" >= 0)) OR (("stock_mode" <> 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NULL))))
+    CONSTRAINT "check_stock_mode_quantity" CHECK (((("stock_mode" = 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NOT NULL)) OR (("stock_mode" <> 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NULL))))
 );
 
 
@@ -6095,6 +6175,12 @@ REVOKE ALL ON FUNCTION "public"."get_user_role"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_user_role"() TO "anon";
 GRANT ALL ON FUNCTION "public"."get_user_role"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_user_role"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "anon";
+GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "service_role";
 
 
 
