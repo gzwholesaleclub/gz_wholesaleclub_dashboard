@@ -146,12 +146,13 @@ export function SalesReportTable() {
         `$${(row.total_amount || 0).toFixed(2)}`,
         `$${(row.amount_paid_online || 0).toFixed(2)}`,
         row.cash_balance_due > 0 ? `Received: $${row.cash_balance_due.toFixed(2)}` : row.cash_balance_due < 0 ? `Refunded: $${Math.abs(row.cash_balance_due).toFixed(2)}` : "-",
+        row.total_points_redeemed || 0,
         row.status,
       ]);
 
       autoTable(doc, {
         startY: 45,
-        head: [['Order #', 'Date', 'Customer', 'Location', 'Payment', 'Subtotal', 'Tax', 'Total', 'Online Paid', 'Balance', 'Status']],
+        head: [['Order #', 'Date', 'Customer', 'Location', 'Payment', 'Subtotal', 'Tax', 'Total', 'Online Paid', 'Balance', 'Points', 'Status']],
         body: tableData,
         theme: 'grid',
         styles: { fontSize: 8 },
@@ -201,6 +202,7 @@ export function SalesReportTable() {
         "Total": row.total_amount,
         "Online Paid": row.amount_paid_online,
         "Balance": row.cash_balance_due > 0 ? `Received: ${row.cash_balance_due}` : row.cash_balance_due < 0 ? `Refunded: ${Math.abs(row.cash_balance_due)}` : "-",
+        "Points Redeemed": row.total_points_redeemed || 0,
         "Status": row.status,
       }));
 
@@ -364,7 +366,8 @@ export function SalesReportTable() {
                 <TableHead className="font-bold text-gray-900 text-right px-4">Tax</TableHead>
                 <TableHead className="font-bold text-gray-900 text-right px-4">Total</TableHead>
                 <TableHead className="font-bold text-gray-900 text-right px-4">Online Paid</TableHead>
-                <TableHead className="font-bold text-gray-900 px-4">Extra</TableHead>
+                <TableHead className="font-bold text-gray-900 px-4">Balance</TableHead>
+                <TableHead className="font-bold text-gray-900 text-right px-4">Points</TableHead>
                 <TableHead className="font-bold text-gray-900 px-4">Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -419,6 +422,13 @@ export function SalesReportTable() {
                          <span className="text-gray-300 text-sm">-</span>
                        )}
                      </TableCell>
+                    <TableCell className="text-right text-gray-600 px-4">
+                      {row.total_points_redeemed > 0 ? (
+                        <span className="text-indigo-600 font-medium">{row.total_points_redeemed.toLocaleString()}</span>
+                      ) : (
+                        <span className="text-gray-300">-</span>
+                      )}
+                    </TableCell>
                     <TableCell className="px-4">{getStatusBadge(row.status)}</TableCell>
                   </TableRow>
                 ))
