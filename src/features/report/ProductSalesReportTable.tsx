@@ -130,16 +130,14 @@ export function ProductSalesReportTable() {
         row.category_name,
         row.brand_name || "-",
         row.units_sold,
-        `$${(row.current_base_price || 0).toFixed(2)}`,
         `$${(row.tax_collected || 0).toFixed(2)}`,
         `$${(row.revenue || 0).toFixed(2)}`,
-        row.points_issued,
-        row.stock_remaining
+        row.points_issued
       ]);
 
       autoTable(doc, {
         startY: 45,
-        head: [['Product Name', 'Category', 'Brand', 'Sold', 'Base Price', 'Tax Col.', 'Revenue', 'Points', 'Stock']],
+        head: [['Product Name', 'Category', 'Brand', 'Sold', 'Tax Col.', 'Revenue', 'Points']],
         body: tableData,
         theme: 'grid',
         styles: { fontSize: 8 },
@@ -182,11 +180,9 @@ export function ProductSalesReportTable() {
         "Category": row.category_name,
         "Brand": row.brand_name || "-",
         "Sold": row.units_sold,
-        "Base Price": row.current_base_price,
         "Tax Col.": row.tax_collected,
         "Revenue": row.revenue,
         "Points": row.points_issued,
-        "Stock": row.stock_remaining,
       }));
 
       exportToExcel(excelData, `Product_Report_${startDate}_to_${endDate}`, "Products");
@@ -320,23 +316,21 @@ export function ProductSalesReportTable() {
                 <TableHead className="font-bold text-gray-900 px-4">Category</TableHead>
                 <TableHead className="font-bold text-gray-900 px-4">Brand</TableHead>
                 <TableHead className="font-bold text-gray-900 text-center px-4">Sold</TableHead>
-                <TableHead className="font-bold text-gray-900 text-right px-4">Base Price</TableHead>
                 <TableHead className="font-bold text-gray-900 text-right px-4">Tax Col.</TableHead>
                 <TableHead className="font-bold text-gray-900 text-right px-4">Revenue</TableHead>
                 <TableHead className="font-bold text-gray-900 text-right px-4">Points</TableHead>
-                <TableHead className="font-bold text-gray-900 text-center px-4">Stock</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-center py-10 text-gray-500">
+                  <TableCell colSpan={7} className="text-center py-10 text-gray-500">
                     Loading product report...
                   </TableCell>
                 </TableRow>
               ) : !data?.length ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="text-center py-10 text-gray-500 bg-gray-50/50">
+                  <TableCell colSpan={7} className="text-center py-10 text-gray-500 bg-gray-50/50">
                     No product sales data found.
                   </TableCell>
                 </TableRow>
@@ -352,15 +346,9 @@ export function ProductSalesReportTable() {
                     <TableCell className="text-gray-600 px-4">{row.category_name}</TableCell>
                     <TableCell className="text-gray-600 px-4">{row.brand_name || "-"}</TableCell>
                     <TableCell className="text-center font-medium px-4">{row.units_sold}</TableCell>
-                    <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.current_base_price)}</TableCell>
                     <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.tax_collected)}</TableCell>
                     <TableCell className="text-right font-bold text-emerald-600 px-4">{formatUSD(row.revenue)}</TableCell>
                     <TableCell className="text-right text-indigo-600 font-medium px-4">{row.points_issued}</TableCell>
-                    <TableCell className="text-center px-4">
-                      <span className={row.stock_remaining < 20 ? "text-rose-600 font-bold" : "text-gray-700"}>
-                        {row.stock_remaining}
-                      </span>
-                    </TableCell>
                   </TableRow>
                 ))
               )}
@@ -370,10 +358,9 @@ export function ProductSalesReportTable() {
                 <TableRow>
                   <TableCell colSpan={3} className="font-bold text-gray-900 px-4 py-4">Page Totals</TableCell>
                   <TableCell className="text-center font-bold text-gray-900 px-4">{totals.units}</TableCell>
-                  <TableCell colSpan={1}></TableCell>
                   <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(totals.tax)}</TableCell>
                   <TableCell className="text-right font-bold text-emerald-600 px-4">{formatUSD(totals.revenue)}</TableCell>
-                  <TableCell colSpan={2}></TableCell>
+                  <TableCell colSpan={1}></TableCell>
                 </TableRow>
               )}
             </TableFooter>

@@ -92,7 +92,7 @@ ALTER TYPE "public"."alternative_request_status" OWNER TO "postgres";
 CREATE TYPE "public"."gender_type" AS ENUM (
     'male',
     'female',
-    'others'
+    'other'
 );
 
 
@@ -170,7 +170,8 @@ CREATE TYPE "public"."order_status" AS ENUM (
     'completed',
     'cancelled',
     'rejected',
-    'initiated'
+    'initiated',
+    'payment_failed'
 );
 
 
@@ -865,15 +866,27 @@ BEGIN
       p.name_fr,
       b.name_en AS brand_name, -- 🆕 Added brand name field
       p.image_url,
-      pi.price,
+      pi.points_earned,
+      pi.price as price, 
+      get_product_offer_price(p.id,v_location_id) AS offer_price,
       p.quantity_label,
-      pi.stock_quantity
+      COALESCE(pi.stock_quantity, 0) AS stock_quantity,
+      pi.stock_mode,
+      po.offer_type, 
+      po.offer_value,
+      CASE 
+        WHEN pi.stock_mode = 'in_stock' THEN true
+        WHEN pi.stock_mode = 'out_stock' THEN false
+        ELSE COALESCE(pi.stock_quantity, 0) > 0 
+      END as is_available
     FROM products p
     INNER JOIN product_inventory pi ON pi.product_id = p.id 
       AND pi.pickup_location_id = v_location_id 
     LEFT JOIN brands b ON b.id = p.brand_id -- 🆕 Added join to brands table
+    LEFT JOIN product_offers po
+      ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
+      AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
     WHERE pi.pickup_location_id = v_location_id
-      AND pi.stock_quantity > 0
       AND p.is_active = true
       AND p.is_deleted = false
       -- 3. Apply search filter if provided
@@ -1220,6 +1233,7 @@ CREATE OR REPLACE FUNCTION "public"."get_checkout_details"() RETURNS "jsonb"
   v_total_tax numeric(10,2);
   v_grand_total numeric(10,2);
   v_points_needed integer;
+  v_total_points_earned integer;
   result jsonb;
 BEGIN
   /* -----------------------------------------------------------
@@ -1242,32 +1256,45 @@ BEGIN
       USING HINT = 'Please select a default pickup location in your profile settings before checkout.';
   END IF;
 
-  /* -----------------------------------------------------------
-     2️⃣ Stock Validation Logic
+/* -----------------------------------------------------------
+     2️⃣ Updated Stock Validation Logic
   ----------------------------------------------------------- */
   SELECT 
     p.name_en, 
     ci.quantity as requested, 
-    COALESCE(pi.stock_quantity, 0) as available
+    COALESCE(pi.stock_quantity, 0) as available,
+    pi.stock_mode
   INTO v_insufficient_item
   FROM cart_items ci
   JOIN products p ON p.id = ci.product_id
   LEFT JOIN product_inventory pi 
     ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id
   WHERE ci.user_id = v_user_id
-    AND (pi.stock_quantity IS NULL OR pi.stock_quantity < ci.quantity)
+    AND (
+      -- Case 1: Mode is 'out_stock' (Always fails)
+      pi.stock_mode = 'out_stock' 
+      OR 
+      -- Case 2: Mode is 'tracked' and quantity is not enough
+      (pi.stock_mode = 'tracked' AND (pi.stock_quantity IS NULL OR pi.stock_quantity < ci.quantity))
+      OR
+      -- Case 3: No inventory record exists at all for this location
+      pi.stock_mode IS NULL
+    )
   LIMIT 1;
 
   IF v_insufficient_item.name_en IS NOT NULL THEN
     RAISE EXCEPTION 'ERR_STOCK_INSUFFICIENT' 
       USING HINT = CASE 
-        WHEN v_insufficient_item.available = 0 
-          THEN v_insufficient_item.name_en || ' not available in your location'
-        ELSE 'Only ' || v_insufficient_item.available || ' available in your location'
+        WHEN v_insufficient_item.stock_mode = 'out_stock' OR v_insufficient_item.available = 0 
+          THEN v_insufficient_item.name_en || ' is currently out of stock at your location'
+        WHEN v_insufficient_item.stock_mode IS NULL
+          THEN v_insufficient_item.name_en || ' is not carried at this location'
+        ELSE 'Only ' || v_insufficient_item.available || ' units available for ' || v_insufficient_item.name_en
       END,
       DETAIL = jsonb_build_object(
         'product_name', v_insufficient_item.name_en,
-        'available_qty', v_insufficient_item.available
+        'available_qty', v_insufficient_item.available,
+        'mode', v_insufficient_item.stock_mode
       )::text;
   END IF;
 
@@ -1276,10 +1303,12 @@ BEGIN
   ----------------------------------------------------------- */
   SELECT 
     COALESCE(SUM(get_product_offer_price(p.id,v_default_location_id) * ci.quantity), 0),
-    COALESCE(SUM(ROUND((get_product_offer_price(p.id,v_default_location_id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 0)
-  INTO v_subtotal, v_total_tax
+    COALESCE(SUM(ROUND((get_product_offer_price(p.id,v_default_location_id) * ci.quantity) * (COALESCE(t.percentage, 0) / 100), 2)), 0),
+    COALESCE(SUM(pi.points_earned * ci.quantity), 0)
+  INTO v_subtotal, v_total_tax, v_total_points_earned
   FROM cart_items ci
   JOIN products p ON p.id = ci.product_id
+  INNER JOIN product_inventory pi ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id
   LEFT JOIN taxes t ON t.id = p.tax_id
   WHERE ci.user_id = v_user_id AND p.is_active = true AND p.is_deleted = false;
 
@@ -1319,9 +1348,10 @@ BEGIN
             2
           )::numeric(10,2) AS item_tax,
           ROUND(get_product_offer_price(p.id,v_default_location_id) * ci.quantity, 2)::numeric(10,2) AS item_subtotal,
-          (p.points_earned * ci.quantity) AS total_points
+          (pi_item.points_earned * ci.quantity) AS total_points
         FROM cart_items ci
         JOIN products p ON p.id = ci.product_id
+        INNER JOIN product_inventory pi_item ON pi_item.product_id = p.id AND pi_item.pickup_location_id = v_default_location_id
         LEFT JOIN taxes t ON t.id = p.tax_id
         WHERE ci.user_id = v_user_id
           AND p.is_active = true
@@ -1333,12 +1363,7 @@ BEGIN
 
     'total_tax', v_total_tax,
 
-    'total_points', (
-      SELECT COALESCE(SUM(p.points_earned * ci.quantity), 0)
-      FROM cart_items ci
-      JOIN products p ON p.id = ci.product_id
-      WHERE ci.user_id = v_user_id AND p.is_active = true AND p.is_deleted = false
-    )
+    'total_points', v_total_points_earned
 
   ) INTO result;
 
@@ -1476,7 +1501,7 @@ BEGIN
           p.name_en, 
           p.name_fr, 
           p.quantity_label, 
-          p.points_earned,
+          pi.points_earned,
           pi.price as price, 
           p.image_url,
           pi.stock_mode,
@@ -1673,12 +1698,14 @@ BEGIN
                 'is_deleted', p.is_deleted,
                 'updated_at', p.updated_at,
                 'category_id', p.category_id,
-                'points_earned', p.points_earned,
+                'points_earned', pi.points_earned,
                 'quantity_label', p.quantity_label
             )
         )
     FROM cart_items c -- ✅ Using the correct table name from your schema
     JOIN products p ON c.product_id = p.id
+    INNER JOIN product_inventory pi ON pi.product_id = p.id 
+        AND pi.pickup_location_id = v_location_id
     WHERE c.user_id = auth.uid() -- 🔐 Secure: Only the logged-in user's items
     AND p.is_deleted = false
     ORDER BY c.created_at DESC;
@@ -1780,8 +1807,7 @@ ALTER FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "d
 CREATE OR REPLACE FUNCTION "public"."get_product_detail"("p_product_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_user_id uuid := auth.uid();
   v_default_location_id uuid;
   result jsonb;
@@ -1805,7 +1831,7 @@ BEGIN
       'name_en', p.name_en,
       'name_fr', p.name_fr,
       'quantity_label', p.quantity_label,
-      'points_earned', p.points_earned,
+      'points_earned', pi.points_earned,
       'price', pi.price, 
       'image_url', p.image_url,
       'stock_mode', pi.stock_mode,
@@ -1838,8 +1864,7 @@ BEGIN
   END IF;
 
   RETURN result;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_product_detail"("p_product_id" "uuid") OWNER TO "postgres";
@@ -1944,22 +1969,26 @@ BEGIN
   FROM (
     SELECT
       p.id                                                          AS product_id,
-      p.name_en                                                     AS product_name,
-      p.price                                                       AS current_base_price,
+      p.name_en                                                     AS product_name,                                               
       p.quantity_label,
-      c.name_en                                                     AS category_name,
+      c.name_en                                                 AS category_name,
       b.name_en                                                     AS brand_name,
+      -- 🆕 Points logic: specific location points or average across all locations
+      COALESCE(
+        (SELECT 
+           CASE 
+             WHEN p_location_id IS NOT NULL THEN pi.points_earned 
+             ELSE AVG(pi.points_earned)::int 
+           END
+         FROM product_inventory pi 
+         WHERE pi.product_id = p.id 
+           AND (p_location_id IS NULL OR pi.pickup_location_id = p_location_id)
+         GROUP BY pi.points_earned LIMIT 1
+        ), 0)                                                       AS points_issued,
       -- Sales aggregates (Strictly Completed)
       SUM(oi.quantity)                                              AS units_sold,
       SUM(oi.price_at_purchase * oi.quantity)                       AS revenue,
-      SUM(oi.tax_amount)                                            AS tax_collected,
-      -- Stock Logic
-      COALESCE((
-        SELECT SUM(pi.stock_quantity)
-        FROM product_inventory pi
-        WHERE pi.product_id = p.id
-          AND (p_location_id IS NULL OR pi.pickup_location_id = p_location_id)
-      ), 0)                                                         AS stock_remaining
+      SUM(oi.tax_amount)                                            AS tax_collected
     FROM products p
     LEFT JOIN categories c ON c.id = p.category_id
     LEFT JOIN brands b     ON b.id = p.brand_id
@@ -1973,7 +2002,7 @@ BEGIN
     WHERE p.is_deleted = false
       AND (p_category_id IS NULL OR p.category_id = p_category_id)
       AND (p_brand_id    IS NULL OR p.brand_id    = p_brand_id)
-    GROUP BY p.id, p.name_en, p.price, p.quantity_label, c.name_en, b.name_en
+    GROUP BY p.id, p.name_en, p.quantity_label, c.name_en, b.name_en
     ORDER BY revenue DESC
     LIMIT p_page_size OFFSET v_offset
   ) r;
@@ -2071,7 +2100,7 @@ BEGIN
           END,
         'offer_type', po.offer_type, 
         'offer_value', po.offer_value,
-        'points_earned', p.points_earned,
+        'points_earned', pi.points_earned,
         'quantity_label', p.quantity_label,
         'stock_quantity', COALESCE(pi.stock_quantity, 0)
       )
@@ -2165,7 +2194,7 @@ BEGIN
             ELSE COALESCE(pi.stock_quantity, 0) > 0 
           END as is_available,
           COALESCE(pi.stock_quantity, 0) AS stock_quantity,
-          p.points_earned,
+          pi.points_earned,
           po.offer_type, 
           po.offer_value,
           get_product_offer_price(p.id,v_default_location_id) AS offer_price
@@ -2312,8 +2341,7 @@ ALTER FUNCTION "public"."get_profile"() OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."get_sales_report"("p_date_from" "date" DEFAULT NULL::"date", "p_date_to" "date" DEFAULT NULL::"date", "p_location_id" "uuid" DEFAULT NULL::"uuid", "p_status" "text" DEFAULT NULL::"text", "p_payment_method" "text" DEFAULT NULL::"text", "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 20) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_offset     int  := (p_page - 1) * p_page_size;
   v_total      int;
   v_rows       jsonb;
@@ -2353,6 +2381,8 @@ BEGIN
       -- Financials
       o.payment_method,
       o.subtotal_amount,
+      o.amount_paid_online,
+      o.cash_balance_due,
       o.tax_amount,
       o.total_amount,
       o.total_points_redeemed,
@@ -2398,8 +2428,7 @@ BEGIN
       'total_pages',   CEIL(v_total::numeric / p_page_size)
     )
   );
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
@@ -2727,6 +2756,27 @@ $$;
 
 
 ALTER FUNCTION "public"."get_user_role"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."handle_email_verification_update"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+BEGIN
+  IF (new.email_confirmed_at IS NOT DISTINCT FROM old.email_confirmed_at) THEN
+    RETURN new;
+  END IF;
+
+  UPDATE public.profiles
+  SET is_email_verified = (new.email_confirmed_at IS NOT NULL)
+  WHERE id = new.id;
+  
+  RETURN new;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."handle_email_verification_update"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."handle_new_user"() RETURNS "trigger"
@@ -3125,28 +3175,40 @@ BEGIN
       USING HINT = 'Please select a pickup location in your profile before placing an order.';
   END IF;
 
-  /* ----------------------------------------
-     1️⃣ Stock Validation (Pre-order check)
+/* ----------------------------------------
+     1️⃣ Updated Stock Validation (Pre-order check)
   ---------------------------------------- */
   SELECT 
     p.name_en, 
     ci.quantity as requested, 
-    COALESCE(pi.stock_quantity, 0) as available
+    COALESCE(pi.stock_quantity, 0) as available,
+    pi.stock_mode
   INTO v_insufficient_item
   FROM cart_items ci
   JOIN products p ON p.id = ci.product_id
   LEFT JOIN product_inventory pi 
     ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id
   WHERE ci.user_id = v_user_id
-    AND (pi.stock_quantity IS NULL OR pi.stock_quantity < ci.quantity)
+    AND (
+      -- Block if explicitly set to out_stock
+      pi.stock_mode = 'out_stock' 
+      OR 
+      -- Block if tracked and quantity is insufficient
+      (pi.stock_mode = 'tracked' AND (pi.stock_quantity IS NULL OR pi.stock_quantity < ci.quantity))
+      OR
+      -- Block if product is not even listed for this location
+      pi.stock_mode IS NULL
+    )
   LIMIT 1;
 
   IF v_insufficient_item.name_en IS NOT NULL THEN
     RAISE EXCEPTION 'ERR_STOCK_INSUFFICIENT' 
       USING HINT = CASE 
-        WHEN v_insufficient_item.available = 0 
-          THEN v_insufficient_item.name_en || ' is not available in your selected location'
-        ELSE 'Only ' || v_insufficient_item.available || ' available for ' || v_insufficient_item.name_en
+        WHEN v_insufficient_item.stock_mode = 'out_stock' 
+          THEN v_insufficient_item.name_en || ' is currently out of stock at this location.'
+        WHEN v_insufficient_item.stock_mode IS NULL
+          THEN v_insufficient_item.name_en || ' is not available at this pickup point.'
+        ELSE 'Only ' || v_insufficient_item.available || ' units available for ' || v_insufficient_item.name_en
       END;
   END IF;
 
@@ -3244,10 +3306,11 @@ BEGIN
       ci.product_id,
       ci.quantity,
       get_product_offer_price(p.id,v_default_location_id) AS final_price,
-      p.points_earned,
+      COALESCE(pi.points_earned, 0) as location_points,
       COALESCE(t.percentage, 0) AS tax_rate
     FROM cart_items ci
     JOIN products p ON p.id = ci.product_id
+    INNER JOIN product_inventory pi ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id
     LEFT JOIN taxes t ON t.id = p.tax_id
     WHERE ci.user_id = v_user_id
       AND p.is_active = true
@@ -3266,7 +3329,7 @@ BEGIN
       r.product_id,
       r.quantity,
       r.final_price,
-      r.points_earned,
+      r.location_points,
       ROUND((r.final_price * r.quantity) * (r.tax_rate / 100), 2)
     );
   END LOOP;
@@ -3826,6 +3889,7 @@ CREATE OR REPLACE FUNCTION "public"."resolve_alternative_product"("p_request_id"
   v_qty int;
   v_loc_id uuid;
   v_stock int;
+  v_stock_mode text;
   v_prod_name text;
   v_msg text;
 BEGIN
@@ -3866,20 +3930,34 @@ BEGIN
 
   /* 2️⃣ Handle Accept/Reject Logic */
   IF p_action = 'accept' THEN
-    -- Stock Check
-    SELECT stock_quantity INTO v_stock
+    /* -----------------------------------------------------------
+       2️⃣ Updated Stock Validation for Alternative Product
+    ----------------------------------------------------------- */
+    SELECT stock_quantity, stock_mode INTO v_stock, v_stock_mode
     FROM product_inventory
     WHERE product_id = v_prod_id AND pickup_location_id = v_loc_id;
 
-    IF COALESCE(v_stock, 0) < v_qty THEN
-      RAISE EXCEPTION 'Item % is no longer available in the required quantity.', v_prod_name;
+    -- Block if the item is no longer available based on its mode
+    IF (
+      -- Case 1: Mode is 'out_stock'
+      v_stock_mode = 'out_stock' 
+      OR 
+      -- Case 2: Mode is 'tracked' and quantity dropped below requested amount
+      (v_stock_mode = 'tracked' AND (v_stock IS NULL OR v_stock < v_qty))
+      OR
+      -- Case 3: Inventory record was deleted/missing
+      v_stock_mode IS NULL
+    ) THEN
+      RAISE EXCEPTION 'Item % is no longer available in the required quantity at this location.', v_prod_name;
     END IF;
 
     -- Add to Order Items
     INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase, points_earned_at_purchase, tax_amount)
-    SELECT v_order_id, p.id, v_qty, get_product_offer_price(p.id), p.points_earned,
-           ROUND((get_product_offer_price(p.id) * v_qty) * (COALESCE(t.percentage, 0) / 100), 2)
-    FROM products p LEFT JOIN taxes t ON t.id = p.tax_id WHERE p.id = v_prod_id;
+    SELECT v_order_id, p.id, v_qty, get_product_offer_price(p.id,v_loc_id), pi.points_earned,
+           ROUND((get_product_offer_price(p.id,v_loc_id) * v_qty) * (COALESCE(t.percentage, 0) / 100), 2)
+    FROM products p 
+    INNER JOIN product_inventory pi ON pi.product_id = p.id AND pi.pickup_location_id = v_loc_id
+    LEFT JOIN taxes t ON t.id = p.tax_id WHERE p.id = v_prod_id;
 
     -- Refresh Totals
     PERFORM recalculate_order_total(v_order_id);
@@ -4124,7 +4202,7 @@ END;$$;
 ALTER FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid" DEFAULT NULL::"uuid", "p_name_en" "text" DEFAULT NULL::"text", "p_name_fr" "text" DEFAULT NULL::"text", "p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_quantity_label" "text" DEFAULT NULL::"text", "p_points_earned" integer DEFAULT NULL::integer, "p_image_url" "text" DEFAULT NULL::"text", "p_tax_id" "uuid" DEFAULT NULL::"uuid", "p_is_active" boolean DEFAULT true, "p_inventory" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "uuid"
+CREATE OR REPLACE FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid" DEFAULT NULL::"uuid", "p_name_en" "text" DEFAULT NULL::"text", "p_name_fr" "text" DEFAULT NULL::"text", "p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_quantity_label" "text" DEFAULT NULL::"text", "p_image_url" "text" DEFAULT NULL::"text", "p_tax_id" "uuid" DEFAULT NULL::"uuid", "p_is_active" boolean DEFAULT true, "p_inventory" "jsonb" DEFAULT '[]'::"jsonb") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
     AS $$
@@ -4135,15 +4213,15 @@ BEGIN
         RAISE EXCEPTION 'Unauthorized';
     END IF;
 
-    -- 1. Upsert Product
+    -- 1. Upsert Product (points_earned removed)
     INSERT INTO products (
         id, name_en, name_fr, brand_id, category_id, 
-        quantity_label, points_earned, image_url, tax_id, is_active
+        quantity_label, image_url, tax_id, is_active
     )
     VALUES (
         COALESCE(p_id, gen_random_uuid()),
         p_name_en, p_name_fr, p_brand_id, p_category_id,
-        p_quantity_label, p_points_earned, p_image_url, p_tax_id, p_is_active
+        p_quantity_label, p_image_url, p_tax_id, p_is_active
     )
     ON CONFLICT (id) DO UPDATE SET
         name_en = EXCLUDED.name_en,
@@ -4151,7 +4229,6 @@ BEGIN
         brand_id = EXCLUDED.brand_id,
         category_id = EXCLUDED.category_id,
         quantity_label = EXCLUDED.quantity_label,
-        points_earned = EXCLUDED.points_earned,
         image_url = EXCLUDED.image_url,
         tax_id = EXCLUDED.tax_id,
         is_active = EXCLUDED.is_active,
@@ -4165,7 +4242,8 @@ BEGIN
             pickup_location_id, 
             stock_quantity, 
             price, 
-            stock_mode
+            stock_mode,
+            points_earned
         )
         SELECT 
             v_product_id,
@@ -4176,12 +4254,14 @@ BEGIN
                 ELSE NULL 
             END,
             (item->>'price')::numeric,
-            COALESCE((item->>'stock_mode')::inventory_mode, 'tracked')
+            COALESCE((item->>'stock_mode')::inventory_mode, 'tracked'),
+            COALESCE((item->>'points_earned')::integer, 0)
         FROM jsonb_array_elements(p_inventory) AS item
         ON CONFLICT (product_id, pickup_location_id) DO UPDATE SET
             stock_quantity = EXCLUDED.stock_quantity,
             price = EXCLUDED.price,
             stock_mode = EXCLUDED.stock_mode,
+            points_earned = EXCLUDED.points_earned,
             updated_at = now()
         RETURNING pickup_location_id
     )
@@ -4194,7 +4274,7 @@ END;
 $$;
 
 
-ALTER FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") OWNER TO "postgres";
+ALTER FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") RETURNS boolean
@@ -4478,7 +4558,6 @@ CREATE TABLE IF NOT EXISTS "public"."products" (
     "image_url" "text",
     "name_en" "text" NOT NULL,
     "name_fr" "text" NOT NULL,
-    "points_earned" integer DEFAULT 0,
     "is_deleted" boolean DEFAULT false,
     "created_at" timestamp with time zone DEFAULT "now"(),
     "updated_at" timestamp with time zone DEFAULT "now"(),
@@ -4521,7 +4600,8 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "is_registered" boolean DEFAULT false NOT NULL,
     "postal_code" "text",
     "first_name" "text",
-    "last_name" "text"
+    "last_name" "text",
+    "is_email_verified" boolean DEFAULT false
 );
 
 
@@ -4699,7 +4779,8 @@ CREATE TABLE IF NOT EXISTS "public"."product_inventory" (
     "updated_at" timestamp with time zone DEFAULT "now"(),
     "price" numeric,
     "stock_mode" "public"."inventory_mode" DEFAULT 'tracked'::"public"."inventory_mode",
-    CONSTRAINT "check_stock_mode_quantity" CHECK (((("stock_mode" = 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NOT NULL) AND ("stock_quantity" >= 0)) OR (("stock_mode" <> 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NULL))))
+    "points_earned" integer DEFAULT 0,
+    CONSTRAINT "check_stock_mode_quantity" CHECK (((("stock_mode" = 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NOT NULL)) OR (("stock_mode" <> 'tracked'::"public"."inventory_mode") AND ("stock_quantity" IS NULL))))
 );
 
 
@@ -6098,6 +6179,12 @@ GRANT ALL ON FUNCTION "public"."get_user_role"() TO "service_role";
 
 
 
+GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "anon";
+GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "anon";
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "service_role";
@@ -6222,9 +6309,9 @@ GRANT ALL ON FUNCTION "public"."update_user_default_location"("p_location_id" "u
 
 
 
-GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "anon";
-GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_points_earned" integer, "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "service_role";
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "anon";
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "service_role";
 
 
 
