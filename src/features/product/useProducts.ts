@@ -124,6 +124,8 @@ export function useProductWithInventory(id?: string,options?: object) {
       return data as any;
     },
     enabled: !!id,
+    staleTime: 0,
+    gcTime: 0,
     ...options
   });
 }
