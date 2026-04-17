@@ -143,11 +143,10 @@ export function useUpsertProductWithInventory() {
       p_brand_id: string;
       p_category_id: string;
       p_quantity_label?: string;
-      p_points_earned?: number;
       p_image_url: string;
       p_tax_id?: string | null;
       p_is_active: boolean;
-      p_inventory: { pickup_location_id: string; stock_quantity: number | null; price: number; stock_mode: "tracked" | "in_stock" | "out_stock" }[];
+      p_inventory: { pickup_location_id: string; stock_quantity: number | null; price: number; stock_mode: "tracked" | "in_stock" | "out_stock"; points_earned: number }[];
     }) => {
       const { data, error } = await supabase.rpc("upsert_product_with_inventory", payload);
 

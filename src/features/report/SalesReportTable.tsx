@@ -144,12 +144,14 @@ export function SalesReportTable() {
         `$${(row.subtotal_amount || 0).toFixed(2)}`,
         `$${(row.tax_amount || 0).toFixed(2)}`,
         `$${(row.total_amount || 0).toFixed(2)}`,
+        `$${(row.amount_paid_online || 0).toFixed(2)}`,
+        row.cash_balance_due > 0 ? `Received: $${row.cash_balance_due.toFixed(2)}` : row.cash_balance_due < 0 ? `Refunded: $${Math.abs(row.cash_balance_due).toFixed(2)}` : "-",
         row.status,
       ]);
 
       autoTable(doc, {
         startY: 45,
-        head: [['Order #', 'Date', 'Customer', 'Location', 'Payment', 'Subtotal', 'Tax', 'Total', 'Status']],
+        head: [['Order #', 'Date', 'Customer', 'Location', 'Payment', 'Subtotal', 'Tax', 'Total', 'Online Paid', 'Balance', 'Status']],
         body: tableData,
         theme: 'grid',
         styles: { fontSize: 8 },
@@ -197,6 +199,8 @@ export function SalesReportTable() {
         "Subtotal": row.subtotal_amount,
         "Tax": row.tax_amount,
         "Total": row.total_amount,
+        "Online Paid": row.amount_paid_online,
+        "Balance": row.cash_balance_due > 0 ? `Received: ${row.cash_balance_due}` : row.cash_balance_due < 0 ? `Refunded: ${Math.abs(row.cash_balance_due)}` : "-",
         "Status": row.status,
       }));
 
@@ -359,7 +363,8 @@ export function SalesReportTable() {
                 <TableHead className="font-bold text-gray-900 text-right px-4">Subtotal</TableHead>
                 <TableHead className="font-bold text-gray-900 text-right px-4">Tax</TableHead>
                 <TableHead className="font-bold text-gray-900 text-right px-4">Total</TableHead>
-                {/* <TableHead className="font-bold text-gray-900 text-right px-4">Pts Redeemed</TableHead> */}
+                <TableHead className="font-bold text-gray-900 text-right px-4">Online Paid</TableHead>
+                <TableHead className="font-bold text-gray-900 px-4">Extra</TableHead>
                 <TableHead className="font-bold text-gray-900 px-4">Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -398,7 +403,22 @@ export function SalesReportTable() {
                     <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.subtotal_amount)}</TableCell>
                     <TableCell className="text-right text-gray-600 px-4">{formatUSD(row.tax_amount)}</TableCell>
                     <TableCell className="text-right font-bold text-gray-900 px-4">{formatUSD(row.total_amount)}</TableCell>
-                    {/* <TableCell className="text-right text-gray-600 px-4">{row.total_points_redeemed || "-"}</TableCell> */}
+                    <TableCell className="text-right text-indigo-600 font-medium px-4">{formatUSD(row.amount_paid_online)}</TableCell>
+                    <TableCell className="px-4">
+                       {row.cash_balance_due > 0 ? (
+                         <div className="flex flex-col">
+                           <span className="text-[10px] uppercase font-bold text-gray-400 leading-none">Received</span>
+                           <span className="text-sm font-bold text-blue-600">{formatUSD(row.cash_balance_due)}</span>
+                         </div>
+                       ) : row.cash_balance_due < 0 ? (
+                         <div className="flex flex-col">
+                           <span className="text-[10px] uppercase font-bold text-gray-400 leading-none">Refunded</span>
+                           <span className="text-sm font-bold text-rose-600">{formatUSD(Math.abs(row.cash_balance_due))}</span>
+                         </div>
+                       ) : (
+                         <span className="text-gray-300 text-sm">-</span>
+                       )}
+                     </TableCell>
                     <TableCell className="px-4">{getStatusBadge(row.status)}</TableCell>
                   </TableRow>
                 ))

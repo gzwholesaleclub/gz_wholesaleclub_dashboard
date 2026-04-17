@@ -308,7 +308,6 @@ export type Database = {
           membership_to: string | null
           payment_id: string | null
           payment_source: string | null
-          pickup_location_id: string | null
           status: Database["public"]["Enums"]["payment_status"] | null
           updated_at: string | null
           user_id: string | null
@@ -323,7 +322,6 @@ export type Database = {
           membership_to?: string | null
           payment_id?: string | null
           payment_source?: string | null
-          pickup_location_id?: string | null
           status?: Database["public"]["Enums"]["payment_status"] | null
           updated_at?: string | null
           user_id?: string | null
@@ -338,7 +336,6 @@ export type Database = {
           membership_to?: string | null
           payment_id?: string | null
           payment_source?: string | null
-          pickup_location_id?: string | null
           status?: Database["public"]["Enums"]["payment_status"] | null
           updated_at?: string | null
           user_id?: string | null
@@ -350,41 +347,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "stripe_payments"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "membership_payments_pickup_location_id_fkey"
-            columns: ["pickup_location_id"]
-            isOneToOne: false
-            referencedRelation: "order_details"
-            referencedColumns: ["pickup_location_id"]
-          },
-          {
-            foreignKeyName: "membership_payments_pickup_location_id_fkey"
-            columns: ["pickup_location_id"]
-            isOneToOne: false
-            referencedRelation: "order_details_view"
-            referencedColumns: ["pickup_location_id"]
-          },
-          {
-            foreignKeyName: "membership_payments_pickup_location_id_fkey"
-            columns: ["pickup_location_id"]
-            isOneToOne: false
-            referencedRelation: "pickup_locations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "membership_payments_pickup_location_id_fkey"
-            columns: ["pickup_location_id"]
-            isOneToOne: false
-            referencedRelation: "points_by_pickup_location"
-            referencedColumns: ["pickup_location_id"]
-          },
-          {
-            foreignKeyName: "membership_payments_pickup_location_id_fkey"
-            columns: ["pickup_location_id"]
-            isOneToOne: false
-            referencedRelation: "points_sold_by_brand_location"
-            referencedColumns: ["pickup_location_id"]
           },
           {
             foreignKeyName: "membership_payments_user_id_fkey"
@@ -1098,6 +1060,7 @@ export type Database = {
           created_at: string | null
           id: string
           pickup_location_id: string
+          points_earned: number | null
           price: number | null
           product_id: string
           stock_mode: Database["public"]["Enums"]["inventory_mode"] | null
@@ -1108,6 +1071,7 @@ export type Database = {
           created_at?: string | null
           id?: string
           pickup_location_id: string
+          points_earned?: number | null
           price?: number | null
           product_id: string
           stock_mode?: Database["public"]["Enums"]["inventory_mode"] | null
@@ -1118,6 +1082,7 @@ export type Database = {
           created_at?: string | null
           id?: string
           pickup_location_id?: string
+          points_earned?: number | null
           price?: number | null
           product_id?: string
           stock_mode?: Database["public"]["Enums"]["inventory_mode"] | null
@@ -1227,7 +1192,6 @@ export type Database = {
           is_deleted: boolean | null
           name_en: string
           name_fr: string
-          points_earned: number | null
           quantity_label: string | null
           tax_id: string | null
           updated_at: string | null
@@ -1242,7 +1206,6 @@ export type Database = {
           is_deleted?: boolean | null
           name_en: string
           name_fr: string
-          points_earned?: number | null
           quantity_label?: string | null
           tax_id?: string | null
           updated_at?: string | null
@@ -1257,7 +1220,6 @@ export type Database = {
           is_deleted?: boolean | null
           name_en?: string
           name_fr?: string
-          points_earned?: number | null
           quantity_label?: string | null
           tax_id?: string | null
           updated_at?: string | null
@@ -1307,6 +1269,7 @@ export type Database = {
           gender: Database["public"]["Enums"]["gender_type"] | null
           id: string
           is_deleted: boolean | null
+          is_email_verified: boolean | null
           is_registered: boolean
           last_name: string | null
           membership_end_date: string | null
@@ -1341,6 +1304,7 @@ export type Database = {
           gender?: Database["public"]["Enums"]["gender_type"] | null
           id: string
           is_deleted?: boolean | null
+          is_email_verified?: boolean | null
           is_registered?: boolean
           last_name?: string | null
           membership_end_date?: string | null
@@ -1377,6 +1341,7 @@ export type Database = {
           gender?: Database["public"]["Enums"]["gender_type"] | null
           id?: string
           is_deleted?: boolean | null
+          is_email_verified?: boolean | null
           is_registered?: boolean
           last_name?: string | null
           membership_end_date?: string | null
@@ -1882,8 +1847,9 @@ export type Database = {
         }
         Returns: Json
       }
+      get_product_detail: { Args: { p_product_id: string }; Returns: Json }
       get_product_offer_price: {
-        Args: { p_product_id: string }
+        Args: { p_location_id: string; p_product_id: string }
         Returns: number
       }
       get_product_report: {
@@ -1945,27 +1911,6 @@ export type Database = {
         Args: { p_order_id: string }
         Returns: undefined
       }
-      recalculate_order_total_old: {
-        Args: { p_order_id: string }
-        Returns: undefined
-      }
-      register_customer: {
-        Args: {
-          p_address: string
-          p_city: string
-          p_dob: string
-          p_email: string
-          p_full_name: string
-          p_gender: Database["public"]["Enums"]["gender_type"]
-          p_landmark: string
-          p_location_id: string
-          p_nationality: string
-          p_pincode: string
-          p_referral_code?: string
-          p_state: string
-        }
-        Returns: Json
-      }
       register_customer_v2: {
         Args: {
           p_address: string
@@ -2001,7 +1946,7 @@ export type Database = {
         }
         Returns: undefined
       }
-      update_user_default_location_blocked: {
+      update_user_default_location: {
         Args: { p_location_id: string }
         Returns: Json
       }
@@ -2015,7 +1960,6 @@ export type Database = {
           p_is_active?: boolean
           p_name_en?: string
           p_name_fr?: string
-          p_points_earned?: number
           p_quantity_label?: string
           p_tax_id?: string
         }
@@ -2028,7 +1972,7 @@ export type Database = {
     }
     Enums: {
       alternative_request_status: "pending" | "resolved"
-      gender_type: "male" | "female" | "others"
+      gender_type: "male" | "female" | "other"
       inventory_mode: "tracked" | "in_stock" | "out_stock"
       language_type: "en" | "fr"
       membership_status: "pending_payment" | "active" | "expired" | "cancelled"
@@ -2058,6 +2002,7 @@ export type Database = {
         | "cancelled"
         | "rejected"
         | "initiated"
+        | "payment_failed"
       payment_method: "points" | "cash_at_pickup" | "card"
       payment_status: "initiated" | "success" | "failed" | "refunded"
       point_transaction_type:
@@ -2206,7 +2151,7 @@ export const Constants = {
   public: {
     Enums: {
       alternative_request_status: ["pending", "resolved"],
-      gender_type: ["male", "female", "others"],
+      gender_type: ["male", "female", "other"],
       inventory_mode: ["tracked", "in_stock", "out_stock"],
       language_type: ["en", "fr"],
       membership_status: ["pending_payment", "active", "expired", "cancelled"],
@@ -2237,6 +2182,7 @@ export const Constants = {
         "cancelled",
         "rejected",
         "initiated",
+        "payment_failed",
       ],
       payment_method: ["points", "cash_at_pickup", "card"],
       payment_status: ["initiated", "success", "failed", "refunded"],

@@ -16,6 +16,8 @@ export interface SalesOrder {
   status: string;
   created_at: string;
   processed_by_agent: string | null;
+  cash_balance_due: number;
+  amount_paid_online: number;
 }
 
 export interface SalesSummary {
@@ -52,9 +54,7 @@ export interface ProductPerformance {
   product_name: string;
   brand_name: string;
   category_name: string;
-  current_base_price: number;
   quantity_label: string;
-  stock_remaining: number;
   units_sold: number;
   revenue: number;
   tax_collected: number;
