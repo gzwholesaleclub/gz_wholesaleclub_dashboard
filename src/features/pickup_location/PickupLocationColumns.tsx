@@ -100,6 +100,30 @@ export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
     },
   },
   {
+    accessorKey: "allowed_payment_methods",
+    header: "Payment Methods",
+    cell: ({ row }) => {
+      const methods = row.original.allowed_payment_methods;
+      if (!methods || methods.length === 0) return <span className="text-gray-400">None</span>;
+      
+      const methodLabels: Record<string, string> = {
+        cash_at_pickup: "Cash",
+        card: "Card",
+        points: "Points",
+      };
+
+      return (
+        <div className="flex flex-wrap gap-1">
+          {methods.map((method) => (
+            <Badge key={method} variant="outline" className="text-[10px] px-1 py-0 capitalize">
+              {methodLabels[method] || method.replace(/_/g, " ")}
+            </Badge>
+          ))}
+        </div>
+      );
+    },
+  },
+  {
     accessorKey: "created_at",
     header: "Created At",
     cell: ({ row }) => {

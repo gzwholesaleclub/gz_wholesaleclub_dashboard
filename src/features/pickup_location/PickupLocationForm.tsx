@@ -39,6 +39,7 @@ const pickupLocationFormSchema = z.object({
     .min(5, "Address must be at least 5 characters"),
   // agent_user_id: z.string().min(1, "Agent is required"),
   is_active: z.boolean().optional(),
+  allowed_payment_methods: z.array(z.enum(["points", "cash_at_pickup", "card"])),
 });
 
 type PickupLocationFormData = z.infer<typeof pickupLocationFormSchema>;
@@ -66,6 +67,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
       name_fr: "",
       address: "",
       address_fr: "",
+      allowed_payment_methods: ['cash_at_pickup', 'card', 'points'],
     },
   });
 
@@ -107,6 +109,7 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
         address_fr: pickupLocation.address_fr || "",
         // agent_user_id: pickupLocation.agent_user_id || undefined,
         is_active: pickupLocation.is_active ?? true,
+        allowed_payment_methods: pickupLocation.allowed_payment_methods || ['cash_at_pickup', 'card', 'points'],
       });
     }
   }, [pickupLocation, form]);
@@ -190,6 +193,46 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
               }}
             />
             <FieldLabel htmlFor="is_active">Active</FieldLabel>
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel>Allowed Payment Methods</FieldLabel>
+            <div className="grid grid-cols-1 gap-2">
+              {(
+                [
+                  { id: "cash_at_pickup", label: "Cash at Pickup" },
+                  { id: "card", label: "Card" },
+                  { id: "points", label: "Points" },
+                ] as const
+              ).map((method) => (
+                <div key={method.id} className="flex items-center gap-2">
+                  <Checkbox
+                    id={`method-${method.id}`}
+                    checked={form.watch("allowed_payment_methods")?.includes(method.id)}
+                    onCheckedChange={(checked) => {
+                      const current = form.getValues("allowed_payment_methods") || [];
+                      if (checked) {
+                        form.setValue("allowed_payment_methods", [...current, method.id], {
+                          shouldDirty: true,
+                        });
+                      } else {
+                        form.setValue(
+                          "allowed_payment_methods",
+                          current.filter((m) => m !== method.id),
+                          { shouldDirty: true }
+                        );
+                      }
+                    }}
+                  />
+                  <label
+                    htmlFor={`method-${method.id}`}
+                    className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+                  >
+                    {method.label}
+                  </label>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="flex justify-end space-x-2 pt-4">

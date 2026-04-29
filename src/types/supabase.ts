@@ -806,6 +806,9 @@ export type Database = {
         Row: {
           address: string
           address_fr: string | null
+          allowed_payment_methods:
+            | Database["public"]["Enums"]["payment_method"][]
+            | null
           created_at: string | null
           id: string
           is_active: boolean
@@ -816,6 +819,9 @@ export type Database = {
         Insert: {
           address: string
           address_fr?: string | null
+          allowed_payment_methods?:
+            | Database["public"]["Enums"]["payment_method"][]
+            | null
           created_at?: string | null
           id?: string
           is_active?: boolean
@@ -826,6 +832,9 @@ export type Database = {
         Update: {
           address?: string
           address_fr?: string | null
+          allowed_payment_methods?:
+            | Database["public"]["Enums"]["payment_method"][]
+            | null
           created_at?: string | null
           id?: string
           is_active?: boolean

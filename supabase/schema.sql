@@ -45,13 +45,6 @@ CREATE EXTENSION IF NOT EXISTS "index_advisor" WITH SCHEMA "extensions";
 
 
 
-CREATE EXTENSION IF NOT EXISTS "pg_graphql" WITH SCHEMA "graphql";
-
-
-
-
-
-
 CREATE EXTENSION IF NOT EXISTS "pg_stat_statements" WITH SCHEMA "extensions";
 
 
@@ -372,7 +365,8 @@ BEGIN
   FROM profiles WHERE id = auth.uid() AND role = 'agent';
 
   IF v_agent_location IS NULL THEN
-    RAISE EXCEPTION 'Unauthorized: only agents can update order status';
+    RAISE EXCEPTION 'Unauthorized: only agents can update order status'
+      USING HINT = 'Unauthorized: only agents can update order status';
   END IF;
 
   -- Fetch refund data and lock the order row
@@ -387,20 +381,23 @@ BEGIN
   FOR UPDATE; 
 
   IF v_current_status IS NULL THEN
-    RAISE EXCEPTION 'Order not found or belongs to another location';
+    RAISE EXCEPTION 'Order not found or belongs to another location'
+      USING HINT = 'Order not found or belongs to another location';
   END IF;
 
   /* ----------------------------------------
      2️⃣ Guards & Transitions
   ---------------------------------------- */
   IF v_current_status IN ('cancelled', 'completed', 'rejected') THEN
-    RAISE EXCEPTION 'Order is already % and cannot be changed', v_current_status;
+   RAISE EXCEPTION 'Order is already % and cannot be changed', v_current_status
+      USING HINT = 'Order is already ' || v_current_status || ' and cannot be changed';
   END IF;
 
   -- Suggestion check
   IF v_current_status = 'pending' AND p_new_status = 'confirmed_by_agent' THEN
     IF EXISTS (SELECT 1 FROM order_alternative_requests WHERE order_id = p_order_id AND status = 'pending') THEN
-      RAISE EXCEPTION 'Unresolved items: Please handle alternative suggestions first.';
+      RAISE EXCEPTION 'Unresolved items: Please handle alternative suggestions first.'
+        USING HINT = 'Unresolved items: Please handle alternative suggestions first.';
     END IF;
   END IF;
 
@@ -436,7 +433,8 @@ BEGIN
   ---------------------------------------- */
   IF p_new_status = 'completed' THEN
     IF v_current_status <> 'confirmed_by_agent' THEN
-      RAISE EXCEPTION 'Order must be confirmed before completion';
+      RAISE EXCEPTION 'Order must be confirmed before completion'
+        USING HINT = 'Order must be confirmed before completion';
     END IF;
 
     FOR r IN
@@ -457,7 +455,8 @@ BEGIN
         SELECT 1 FROM public.product_inventory 
         WHERE product_id = r.product_id AND pickup_location_id = v_agent_location
       ) THEN
-        RAISE EXCEPTION 'Inventory record missing for product ID % at this location', r.product_id;
+       RAISE EXCEPTION 'Inventory record missing for product ID % at this location', r.product_id
+          USING HINT = 'Inventory record missing for product ID ' || r.product_id || ' at this location';
       END IF;
       
     END LOOP;
@@ -466,9 +465,10 @@ BEGIN
   /* ----------------------------------------
      5️⃣ Apply Final Update
   ---------------------------------------- */
-  IF p_new_status = 'rejected' AND (p_reason IS NULL OR length(trim(p_reason)) = 0) THEN
-    RAISE EXCEPTION 'Rejection reason is required';
-  END IF;
+  -- IF p_new_status = 'rejected' AND (p_reason IS NULL OR length(trim(p_reason)) = 0) THEN
+  --   RAISE EXCEPTION 'Rejection reason is required'
+  --     USING HINT = 'Rejection reason is required';
+  -- END IF;
 
   UPDATE orders
   SET
@@ -490,14 +490,14 @@ ALTER FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_
 CREATE OR REPLACE FUNCTION "public"."assert_not_blocked"() RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'auth'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_user uuid;
 BEGIN
   v_user := auth.uid();
 
   IF v_user IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
+    RAISE EXCEPTION 'Authentication required'
+      USING HINT = 'Authentication required';
   END IF;
 
   IF EXISTS (
@@ -506,11 +506,10 @@ BEGIN
     WHERE id = v_user
       AND blocked = true
   ) THEN
-    RAISE EXCEPTION 'Account is blocked';
+    RAISE EXCEPTION 'Account is blocked'
+      USING HINT = 'Account is blocked';
   END IF;
-END;
-
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."assert_not_blocked"() OWNER TO "postgres";
@@ -571,14 +570,16 @@ BEGIN
   WHERE id = p_order_id;
 
   IF v_order_owner IS NULL THEN
-    RAISE EXCEPTION 'Order not found';
+    RAISE EXCEPTION 'Order not found'
+      USING HINT = 'Order not found';
   END IF;
 
   /* ----------------------------------------
      3️⃣ Status validation
   ---------------------------------------- */
   IF v_order_status = 'completed' THEN
-    RAISE EXCEPTION 'Completed orders cannot be cancelled';
+    RAISE EXCEPTION 'Completed orders cannot be cancelled'
+      USING HINT = 'Completed orders cannot be cancelled';
   END IF;
 
   /* ----------------------------------------
@@ -588,11 +589,13 @@ BEGIN
   -- Customer: only own order + pending
   IF v_actor_role = 'customer' THEN
     IF v_actor_id <> v_order_owner THEN
-      RAISE EXCEPTION 'Customers can cancel only their own orders';
+      RAISE EXCEPTION 'Customers can cancel only their own orders'
+        USING HINT = 'Customers can cancel only their own orders';
     END IF;
 
     IF v_order_status <> 'pending' THEN
-      RAISE EXCEPTION 'Customers can cancel only pending orders';
+      RAISE EXCEPTION 'Customers can cancel only pending orders'
+        USING HINT = 'Customers can cancel only pending orders';
     END IF;
 
     v_message := 'Your order was cancelled by you.';
@@ -607,11 +610,13 @@ BEGIN
       WHERE o.id = p_order_id
         AND o.pickup_location_id = a.assigned_location_id
     ) THEN
-      RAISE EXCEPTION 'Agent not authorized to cancel this order';
+      RAISE EXCEPTION 'Agent not authorized to cancel this order'
+        USING HINT = 'Agent not authorized to cancel this order';
     END IF;
 
     IF v_order_status NOT IN ('pending', 'confirmed_by_agent') THEN
-      RAISE EXCEPTION 'Agent cannot cancel this order at this stage';
+      RAISE EXCEPTION 'Agent cannot cancel this order at this stage'
+        USING HINT = 'Agent cannot cancel this order at this stage';
     END IF;
 
     v_message := 'Your order was cancelled by the pickup location.';
@@ -854,7 +859,8 @@ BEGIN
   WHERE id = v_agent_id AND role = 'agent';
 
   IF v_location_id IS NULL THEN
-    RAISE EXCEPTION 'Unauthorized: User is not an agent or has no assigned location.';
+    RAISE EXCEPTION 'Unauthorized: User is not an agent or has no assigned location.'
+      USING HINT = 'Unauthorized: User is not an agent or has no assigned location.';
   END IF;
 
   -- 2. Fetch products that have stock > 0 at that specific location
@@ -924,7 +930,8 @@ BEGIN
     AND role = 'agent';
 
   IF v_location_id IS NULL THEN
-    RAISE EXCEPTION 'Unauthorized: not an agent or no pickup location assigned';
+    RAISE EXCEPTION 'Unauthorized: not an agent or no pickup location assigned'
+      USING HINT = 'Unauthorized: not an agent or no pickup location assigned';
   END IF;
 
   /* ----------------------------------------
@@ -936,7 +943,8 @@ BEGIN
     WHERE id = p_order_id
       AND pickup_location_id = v_location_id
   ) THEN
-    RAISE EXCEPTION 'Access denied: order does not belong to your location';
+    RAISE EXCEPTION 'Access denied: order does not belong to your location'
+      USING HINT = 'Access denied: order does not belong to your location';
   END IF;
 
   /* ----------------------------------------
@@ -1053,7 +1061,8 @@ BEGIN
     AND role = 'agent';
 
   IF v_location_id IS NULL THEN
-    RAISE EXCEPTION 'Unauthorized: not an agent or no pickup location assigned';
+    RAISE EXCEPTION 'Unauthorized: not an agent or no pickup location assigned'
+      USING HINT = 'Unauthorized: not an agent or no pickup location assigned';
   END IF;
 
   /* ----------------------------------------
@@ -1240,7 +1249,8 @@ BEGIN
      1️⃣ Pre-checks: Auth & Location
   ----------------------------------------------------------- */
   IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
+    RAISE EXCEPTION 'Authentication required'
+      USING HINT =  'Authentication required';
   END IF;
 
   PERFORM assert_not_blocked();
@@ -1252,8 +1262,8 @@ BEGIN
   WHERE id = v_user_id;
 
   IF v_default_location_id IS NULL THEN
-    RAISE EXCEPTION 'LOCATION_NOT_SET' 
-      USING HINT = 'Please select a default pickup location in your profile settings before checkout.';
+    RAISE EXCEPTION 'Default pickup location not set in profile' 
+      USING HINT = 'Default pickup location not set in profile';
   END IF;
 
 /* -----------------------------------------------------------
@@ -1409,8 +1419,8 @@ BEGIN
   WHERE id = v_user_id;
 
   IF v_default_location_id IS NULL THEN
-  -- Fallback to a global location or return an error
-    RAISE EXCEPTION 'No default location set for user';
+    RAISE EXCEPTION 'No default location set for user'
+      USING HINT = 'No default location set for user';
   END IF;
 
   /* ----------------------------------------
@@ -1672,7 +1682,7 @@ BEGIN
 
     -- Failsafe: If no location is set, we can't determine pricing
     IF v_location_id IS NULL THEN
-        RETURN; -- Or RAISE EXCEPTION 'Location not set'
+        RAISE EXCEPTION 'Location not set';
     END IF;
 
     
@@ -3149,7 +3159,8 @@ BEGIN
      0️⃣ Initial Checks (Auth, Blocked, Location)
   ---------------------------------------- */
   IF v_user_id IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
+    RAISE EXCEPTION 'Authentication required'
+      USING HINT = 'Authentication required';
   END IF;
 
   PERFORM assert_not_blocked();
@@ -3161,7 +3172,7 @@ BEGIN
     WHERE p.id = v_user_id 
       AND p.membership_status = 'active'
   ) THEN
-    RAISE EXCEPTION 'ORDER_RESTRICTED' 
+    RAISE EXCEPTION 'You must have an active membership .' 
       USING HINT = 'You must have an active membership .';
   END IF;
 
@@ -3171,7 +3182,7 @@ BEGIN
   FROM profiles WHERE id = v_user_id;
 
   IF v_default_location_id IS NULL THEN
-    RAISE EXCEPTION 'LOCATION_NOT_SET' 
+    RAISE EXCEPTION 'Please select a pickup location in your profile before placing an order.'
       USING HINT = 'Please select a pickup location in your profile before placing an order.';
   END IF;
 
@@ -3218,7 +3229,8 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM cart_items WHERE user_id = v_user_id
   ) THEN
-    RAISE EXCEPTION 'Cart is empty';
+    RAISE EXCEPTION 'Cart is empty'
+      USING HINT = 'Cart is empty';
   END IF;
 
   /* ----------------------------------------
@@ -3272,7 +3284,7 @@ BEGIN
   IF p_payment_method = 'points' THEN
     -- 1. Double-check balance (Sanity check)
     IF v_user_points < v_points_needed THEN
-      RAISE EXCEPTION 'INSUFFICIENT_POINTS'
+      RAISE EXCEPTION 'Points insufficient for this order.'
         USING HINT = 'You need ' || v_points_needed || ' points.';
     END IF;
 
@@ -3724,12 +3736,12 @@ BEGIN
     END IF;
 
     -- 2. Check if already registered 🆕
-    SELECT is_registered INTO v_is_already_registered 
-    FROM public.profiles WHERE id = v_user_id;
+    -- SELECT is_registered INTO v_is_already_registered 
+    -- FROM public.profiles WHERE id = v_user_id;
 
-    IF v_is_already_registered = true THEN
-        RAISE EXCEPTION 'User is already registered.';
-    END IF;
+    -- IF v_is_already_registered = true THEN
+    --     RAISE EXCEPTION 'User is already registered.';
+    -- END IF;
 
     -- 2. Form Validation Block 🆕
     IF trim(p_first_name) = '' OR trim(p_last_name) = '' THEN
@@ -5789,9 +5801,6 @@ GRANT USAGE ON SCHEMA "public" TO "postgres";
 GRANT USAGE ON SCHEMA "public" TO "anon";
 GRANT USAGE ON SCHEMA "public" TO "authenticated";
 GRANT USAGE ON SCHEMA "public" TO "service_role";
-
-
-
 
 
 
