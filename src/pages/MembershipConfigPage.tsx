@@ -1,6 +1,7 @@
 import { SiteHeader } from "@/components/site-header";
 import { MembershipCouponForm } from "@/features/membership_coupon/MembershipCouponForm";
 import { MembershipAmountForm } from "@/features/membership_config/MembershipAmountForm";
+import { ReferralBonusForm } from "@/features/referral_config/ReferralBonusForm";
 
 export default function MembershipConfigPage() {
   return (
@@ -12,6 +13,7 @@ export default function MembershipConfigPage() {
             <div className="px-4 lg:px-6">
               <div className="grid gap-6 md:grid-cols-2">
                 <MembershipAmountForm />
+                <ReferralBonusForm />
                 <MembershipCouponForm />
               </div>
             </div>
