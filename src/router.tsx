@@ -28,6 +28,7 @@ const StripePaymentsPage = lazy(() => import("./pages/StripePaymentsPage"));
 const WebhookLogsPage = lazy(() => import("./pages/WebhookLogsPage"));
 const MembershipConfigPage = lazy(() => import("./pages/MembershipConfigPage"));
 const EmailVerifiedPage = lazy(() => import("./pages/EmailVerifiedPage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 // const PrepayPlansPage = lazy(() => import("./pages/PrepayPlansPage"));
 // const PrepayPlanDetailPage = lazy(() => import("./pages/PrepayPlanDetailPage"));
 
@@ -168,6 +169,10 @@ export const router = createBrowserRouter([
         ],
       },
     ],
+  },
+  {
+    path: "*",
+    element: <NotFoundPage />,
   },
 ]);
 

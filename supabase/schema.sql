@@ -3729,6 +3729,7 @@ CREATE OR REPLACE FUNCTION "public"."register_customer_v2"("p_first_name" "text"
     v_end_date date := (now() AT TIME ZONE 'utc' + INTERVAL '12 months')::date;
     v_is_already_registered boolean; -- 🆕
     v_result jsonb;
+    v_referral_bonus integer;
 BEGIN
     -- 1. Security Check
     IF v_user_id IS NULL THEN
@@ -3866,8 +3867,13 @@ BEGIN
         WHERE referral_code = p_referral_code AND id <> v_user_id;
 
         IF v_referrer_id IS NOT NULL THEN
+            -- Fetch bonus points from config
+            SELECT referral_bonus_points INTO v_referral_bonus 
+            FROM public.referral_config 
+            WHERE id = 1;
+
             INSERT INTO public.referrals (referrer_id, referee_id, status, bonus_points_awarded)
-            VALUES (v_referrer_id, v_user_id, 'pending', 500)
+            VALUES (v_referrer_id, v_user_id, 'pending', COALESCE(v_referral_bonus, 500))
             ON CONFLICT (referrer_id, referee_id) DO NOTHING;
         END IF;
     END IF;
@@ -4409,8 +4415,21 @@ CREATE TABLE IF NOT EXISTS "public"."membership_config" (
     CONSTRAINT "membership_config_id_check" CHECK (("id" = 1))
 );
 
-
 ALTER TABLE "public"."membership_config" OWNER TO "postgres";
+
+CREATE TABLE IF NOT EXISTS "public"."referral_config" (
+    "id" integer NOT NULL,
+    "referral_bonus_points" integer DEFAULT 500,
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    CONSTRAINT "referral_config_id_check" CHECK (("id" = 1))
+);
+
+ALTER TABLE "public"."referral_config" OWNER TO "postgres";
+
+-- Seed data for referral_config
+INSERT INTO "public"."referral_config" ("id", "referral_bonus_points")
+VALUES (1, 500)
+ON CONFLICT ("id") DO NOTHING;
 
 
 CREATE TABLE IF NOT EXISTS "public"."membership_coupon" (
@@ -5493,6 +5512,8 @@ CREATE POLICY "Admins can insert taxes" ON "public"."taxes" FOR INSERT WITH CHEC
 
 CREATE POLICY "Admins can manage membership config" ON "public"."membership_config" TO "authenticated" USING ("public"."is_admin"()) WITH CHECK (("public"."is_admin"() AND ("id" = 1)));
 
+CREATE POLICY "Admins can manage referral config" ON "public"."referral_config" TO "authenticated" USING ("public"."is_admin"()) WITH CHECK (("public"."is_admin"() AND ("id" = 1)));
+
 
 
 CREATE POLICY "Admins can read all stripe payments" ON "public"."stripe_payments" FOR SELECT USING ("public"."is_admin"());
@@ -5591,6 +5612,8 @@ CREATE POLICY "Agents view own pickup location" ON "public"."pickup_locations" F
 
 
 CREATE POLICY "Anyone can view membership config" ON "public"."membership_config" FOR SELECT USING (true);
+
+CREATE POLICY "Anyone can view referral config" ON "public"."referral_config" FOR SELECT USING (true);
 
 
 
@@ -5719,6 +5742,7 @@ ALTER TABLE "public"."favorites" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."membership_config" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."referral_config" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."membership_coupon" ENABLE ROW LEVEL SECURITY;
@@ -6396,6 +6420,10 @@ GRANT ALL ON TABLE "public"."favorites" TO "service_role";
 GRANT ALL ON TABLE "public"."membership_config" TO "anon";
 GRANT ALL ON TABLE "public"."membership_config" TO "authenticated";
 GRANT ALL ON TABLE "public"."membership_config" TO "service_role";
+
+GRANT ALL ON TABLE "public"."referral_config" TO "anon";
+GRANT ALL ON TABLE "public"."referral_config" TO "authenticated";
+GRANT ALL ON TABLE "public"."referral_config" TO "service_role";
 
 
 
