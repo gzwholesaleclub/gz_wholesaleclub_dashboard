@@ -30,6 +30,7 @@ serve(async (req) => {
         referee_id,
         status: "pending",
         bonus_points_awarded: 500,
+        referee_bonus_points_awarded: 200,
       });
     }
 

@@ -16,6 +16,7 @@ import { Loader2 } from "lucide-react";
 
 interface ReferralBonusFormValues {
   referral_bonus_points: number;
+  referee_bonus_points: number;
 }
 
 export function ReferralBonusForm() {
@@ -32,6 +33,7 @@ export function ReferralBonusForm() {
     if (config) {
       reset({
         referral_bonus_points: config.referral_bonus_points,
+        referee_bonus_points: config.referee_bonus_points,
       });
     }
   }, [config, reset]);
@@ -39,6 +41,7 @@ export function ReferralBonusForm() {
   const onSubmit = (data: ReferralBonusFormValues) => {
     updateConfig.mutate({
       referral_bonus_points: Number(data.referral_bonus_points),
+      referee_bonus_points: Number(data.referee_bonus_points),
     });
   };
 
@@ -61,13 +64,25 @@ export function ReferralBonusForm() {
       <form onSubmit={handleSubmit(onSubmit)}>
         <CardContent className="space-y-4">
           <div className="grid gap-2">
-            <Label htmlFor="referral_bonus_points">Referral Bonus (Points)</Label>
+            <Label htmlFor="referral_bonus_points">Referrer Bonus (Points)</Label>
             <Input
               id="referral_bonus_points"
               type="number"
               placeholder="500"
               {...register("referral_bonus_points", { required: true, min: 0 })}
             />
+            <p className="text-xs text-muted-foreground">Points awarded to the person who shared their code.</p>
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="referee_bonus_points">Referee Bonus (Points)</Label>
+            <Input
+              id="referee_bonus_points"
+              type="number"
+              placeholder="200"
+              {...register("referee_bonus_points", { required: true, min: 0 })}
+            />
+            <p className="text-xs text-muted-foreground">Points awarded to the new user who used the code.</p>
           </div>
         </CardContent>
         <CardFooter className="px-6 py-4 border-t">
