@@ -5,6 +5,7 @@ import { toast } from "sonner";
 export type ReferralConfig = {
   id: number;
   referral_bonus_points: number;
+  referee_bonus_points: number;
   updated_at: string | null;
 };
 

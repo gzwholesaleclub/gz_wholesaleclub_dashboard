@@ -51,9 +51,17 @@ export const ReferralColumns: ColumnDef<Referral>[] = [
   },
   {
     accessorKey: "bonus_points_awarded",
-    header: "Bonus Points",
+    header: "Referrer Bonus",
     cell: ({ row }) => {
       const points = row.getValue("bonus_points_awarded") as number;
+      return points ? points.toLocaleString() : "0";
+    },
+  },
+  {
+    accessorKey: "referee_bonus_points_awarded",
+    header: "Referee Bonus",
+    cell: ({ row }) => {
+      const points = row.original.referee_bonus_points_awarded;
       return points ? points.toLocaleString() : "0";
     },
   },

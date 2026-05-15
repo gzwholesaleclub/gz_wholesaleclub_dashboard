@@ -1452,6 +1452,7 @@ export type Database = {
           bonus_points_awarded: number | null
           created_at: string | null
           id: string
+          referee_bonus_points_awarded: number | null
           referee_id: string | null
           referrer_id: string | null
           status: Database["public"]["Enums"]["referral_status"] | null
@@ -1461,6 +1462,7 @@ export type Database = {
           bonus_points_awarded?: number | null
           created_at?: string | null
           id?: string
+          referee_bonus_points_awarded?: number | null
           referee_id?: string | null
           referrer_id?: string | null
           status?: Database["public"]["Enums"]["referral_status"] | null
@@ -1470,6 +1472,7 @@ export type Database = {
           bonus_points_awarded?: number | null
           created_at?: string | null
           id?: string
+          referee_bonus_points_awarded?: number | null
           referee_id?: string | null
           referrer_id?: string | null
           status?: Database["public"]["Enums"]["referral_status"] | null
