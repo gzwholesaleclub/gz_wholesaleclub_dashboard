@@ -487,6 +487,58 @@ END;$$;
 ALTER FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."apply_coupon"("p_coupon_code" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+    v_coupon record;
+    v_user_id uuid := auth.uid();
+BEGIN
+    -- 0. Security Check
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required';
+    END IF;
+
+    -- 1. Fetch coupon details
+    SELECT * INTO v_coupon
+    FROM public.membership_coupon
+    WHERE id = 1;
+
+    -- 2. Validation logic
+    IF v_coupon.promo_code IS DISTINCT FROM p_coupon_code THEN
+        RETURN jsonb_build_object(
+            'is_valid', false,
+            'message', 'Invalid coupon code.'
+        );
+    END IF;
+
+    IF NOT v_coupon.promo_is_active THEN
+        RETURN jsonb_build_object(
+            'is_valid', false,
+            'message', 'This coupon is no longer active.'
+        );
+    END IF;
+
+    IF v_coupon.promo_current_usage >= v_coupon.promo_max_usage THEN
+        RETURN jsonb_build_object(
+            'is_valid', false,
+            'message', 'Coupon usage limit has been reached.'
+        );
+    END IF;
+
+    -- 3. Success
+    RETURN jsonb_build_object(
+        'is_valid', true,
+        'message', 'Coupon is valid!'
+    );
+END;
+$$;
+
+
+ALTER FUNCTION "public"."apply_coupon"("p_coupon_code" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."assert_not_blocked"() RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'auth'
@@ -1230,6 +1282,69 @@ END;$$;
 ALTER FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_all_brands"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  result jsonb;
+BEGIN
+  /* 0️⃣ Security Check */
+  PERFORM assert_not_blocked();
+
+  /* 1️⃣ Fetch, format, and aggregate active brands ordered alphabetically */
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', b.id, 
+        'name_en', b.name_en, 
+        'name_fr', b.name_fr,
+        'image', b.image
+      )
+      ORDER BY b.name_en ASC
+    ), 
+    '[]'::jsonb
+  )
+  INTO result
+  FROM public.brands b
+  WHERE b.is_active = true 
+    AND b.is_deleted = false;
+
+  RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_all_brands"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_all_pickup_locations"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  result jsonb;
+BEGIN
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', id, 
+      'name', name, 
+      'name_fr', name_fr,
+      'address', address,
+      'address_fr', address_fr
+    )
+  ), '[]'::jsonb)
+  INTO result
+  FROM public.pickup_locations
+  WHERE is_active = true 
+    AND is_deleted = false;
+
+  RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_all_pickup_locations"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_checkout_details"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1339,7 +1454,12 @@ BEGIN
 
     /* Location Details */
     'selected_location', (
-      SELECT jsonb_build_object('id', id, 'name', name, 'address', address)
+      SELECT jsonb_build_object(
+        'id', id, 
+        'name', name, 
+        'address', address,
+        'allowed_payment_methods', allowed_payment_methods
+        )
       FROM pickup_locations 
       WHERE id = v_default_location_id
     ),
@@ -1399,8 +1519,6 @@ CREATE OR REPLACE FUNCTION "public"."get_home_data"("p_category_id" "uuid" DEFAU
   v_is_registered boolean; -- 🆕 Variable to hold the status
   result jsonb;
 BEGIN
-  /*is blocked user check */
-  PERFORM assert_not_blocked();
 
   /* ----------------------------------------
      0️⃣ Resolve Default Location from Profile 
@@ -1545,6 +1663,157 @@ END;$$;
 
 
 ALTER FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_home_data_v1"("p_location_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_user_id uuid := auth.uid();
+  v_target_location_id uuid;
+  v_kitchen_category_id uuid;
+  v_is_registered boolean := false;
+  v_unread_count integer := 0;
+  v_is_auth boolean := false; 
+  result jsonb;
+BEGIN
+
+  /* ----------------------------------------
+     0️⃣ Resolve Location & User Context
+  ---------------------------------------- */
+  IF v_user_id IS NOT NULL THEN
+    v_is_auth := true; -- Set to true for logged-in users
+    -- Authenticated: Get data from profile
+    SELECT 
+      default_pickup_location_id, 
+      is_registered
+    INTO 
+      v_target_location_id, 
+      v_is_registered
+    FROM profiles 
+    WHERE id = v_user_id;
+
+    -- Calculate notifications for the real user
+    SELECT count(*) INTO v_unread_count
+    FROM notifications 
+    WHERE (user_id = v_user_id OR user_id IS NULL)
+      AND is_read = false 
+      AND is_deleted = false
+      AND created_at::date = CURRENT_DATE;
+  ELSE
+    -- Guest: Use the provided location_id
+    v_target_location_id := p_location_id;
+    v_is_registered := false;
+    v_unread_count := 0;
+  END IF;
+
+  -- Fallback: If still no location, we can't show products accurately
+  IF v_target_location_id IS NULL THEN
+    RAISE EXCEPTION 'Location ID is required for guest users'
+      USING HINT = 'Please provide a location_id.';
+  END IF;
+
+  /* ----------------------------------------
+     1️⃣ Resolve Kitchen Equipment category
+  ---------------------------------------- */
+  SELECT id INTO v_kitchen_category_id
+  FROM categories
+  WHERE name_en = 'Kitchen Equipment' AND is_active = true AND is_deleted = false
+  LIMIT 1;
+
+  /* ----------------------------------------
+     2️⃣ Build response
+  ---------------------------------------- */
+  SELECT jsonb_build_object(
+    'is_auth', v_is_auth, -- 🆕 Added to response
+    'is_registered', v_is_registered,
+    'unread_notifications_count', v_unread_count,
+
+    'banners', (
+      SELECT COALESCE(jsonb_agg(
+        jsonb_build_object('id', id,'title_fr', title_fr, 'title', title, 'image', image)
+      ), '[]'::jsonb)
+      FROM banners WHERE is_active = true AND is_deleted = false
+    ),
+
+    'categories', (
+      SELECT COALESCE(jsonb_agg(
+        jsonb_build_object('id', id, 'name_en', name_en, 'name_fr', name_fr)
+      ), '[]'::jsonb)
+      FROM categories WHERE is_active = true AND is_deleted = false
+    ),
+    
+    'top_brands', (
+      SELECT COALESCE(jsonb_agg(tb), '[]'::jsonb)
+      FROM (
+        SELECT b.id, b.name_en, b.name_fr, b.image
+        FROM brands b
+        LEFT JOIN points_sold_by_brand_location ps 
+          ON ps.brand_id = b.id AND ps.pickup_location_id = v_target_location_id
+        WHERE b.is_active = true AND b.is_deleted = false
+        ORDER BY COALESCE(ps.total_points_sold, 0) DESC, b.created_at DESC
+        LIMIT 5
+      ) tb
+    ),
+    'pickup_locations', (
+      SELECT COALESCE(jsonb_agg(
+        jsonb_build_object(
+          'id', id, 
+          'name', name, 
+          'name_fr', name_fr,
+          'address', address,
+          'address_fr', address_fr,
+          'is_default', (id = v_target_location_id)
+        )
+      ), '[]'::jsonb)
+      FROM pickup_locations
+      WHERE is_active = true AND is_deleted = false
+    ),
+
+    'products', (
+      SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
+      FROM (
+        SELECT
+          p.id, 
+          p.name_en, 
+          p.name_fr, 
+          p.quantity_label, 
+          pi.points_earned,
+          pi.price as price, 
+          p.image_url,
+          pi.stock_mode,
+          CASE 
+            WHEN pi.stock_mode = 'in_stock' THEN true
+            WHEN pi.stock_mode = 'out_stock' THEN false
+            ELSE COALESCE(pi.stock_quantity, 0) > 0 
+          END as is_available,
+          COALESCE(pi.stock_quantity, 0) AS stock_quantity,
+          po.offer_type, 
+          po.offer_value,
+          -- IMPORTANT: Use the public-safe version if you created one, 
+          -- or ensure the function allows NULL auth.uid()
+          get_product_offer_price(p.id, v_target_location_id) AS offer_price
+        FROM products p
+        INNER JOIN product_inventory pi 
+          ON pi.product_id = p.id AND pi.pickup_location_id = v_target_location_id 
+        LEFT JOIN product_offers po
+          ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
+          AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
+        WHERE p.is_active = true AND p.is_deleted = false
+          AND (p_category_id IS NULL OR p.category_id = p_category_id)
+          AND (p_search IS NULL OR p.name_en ILIKE '%' || p_search || '%')
+      ORDER BY p.created_at DESC
+      LIMIT 8
+      ) x
+    )
+
+  ) INTO result;
+
+  RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_home_data_v1"("p_location_id" "uuid", "p_category_id" "uuid", "p_search" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_membership_report"("p_interval" "text" DEFAULT 'monthly'::"text", "p_date_from" "date" DEFAULT NULL::"date", "p_date_to" "date" DEFAULT NULL::"date", "p_location_id" "uuid" DEFAULT NULL::"uuid", "p_membership_type" "text" DEFAULT NULL::"text", "p_membership_status" "text" DEFAULT NULL::"text", "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 20) RETURNS "jsonb"
@@ -1883,14 +2152,13 @@ ALTER FUNCTION "public"."get_product_detail"("p_product_id" "uuid") OWNER TO "po
 CREATE OR REPLACE FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") RETURNS numeric
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_price numeric(10,2);
   v_offer record;
   v_discount numeric(10,2) := 0;
 BEGIN
   /* 0️⃣ Safety check */
-  PERFORM assert_not_blocked();
+  -- PERFORM assert_not_blocked();
 
   /* ----------------------------------------
      1️⃣ Base product price (From Inventory Table)
@@ -2051,6 +2319,102 @@ END;$$;
 
 
 ALTER FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_products_brand"("p_brand_id" "uuid" DEFAULT NULL::"uuid", "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_user_id uuid := auth.uid();
+  v_default_location_id uuid;
+  result jsonb;
+BEGIN
+  /* 0️⃣ Blocked User Check */
+  PERFORM assert_not_blocked();
+
+  /* 1️⃣ Resolve Default Location from Profile */
+  SELECT default_pickup_location_id INTO v_default_location_id
+  FROM profiles 
+  WHERE id = v_user_id;
+
+  IF v_default_location_id IS NULL THEN
+    RAISE EXCEPTION 'LOCATION_NOT_SET' 
+      USING HINT = 'Please select a default pickup location in your profile settings.';
+  END IF;
+
+  /* 2️⃣ Build Unified JSON payload */
+  SELECT jsonb_build_object(
+
+    /* ---------------- Brands ---------------- */
+    'brands', (
+      SELECT COALESCE(
+        jsonb_agg(
+          jsonb_build_object(
+            'id', b.id,
+            'name_en', b.name_en,
+            'name_fr', b.name_fr,
+            'image', b.image
+          )
+          ORDER BY b.name_en ASC
+        ),
+        '[]'::jsonb
+      )
+      FROM brands b
+      WHERE b.is_active = true
+        AND b.is_deleted = false
+    ),
+
+    /* ---------------- Products ---------------- */
+    'products', (
+      SELECT COALESCE(
+        jsonb_agg(x),
+        '[]'::jsonb
+      )
+      FROM (
+        SELECT
+          p.id,
+          p.name_en,
+          p.name_fr,
+          p.quantity_label,
+          pi.price::numeric(10,2),
+          pi.stock_mode,
+          p.image_url,
+          CASE 
+            WHEN pi.stock_mode = 'in_stock' THEN true
+            WHEN pi.stock_mode = 'out_stock' THEN false
+            ELSE COALESCE(pi.stock_quantity, 0) > 0 
+          END as is_available,
+          COALESCE(pi.stock_quantity, 0) AS stock_quantity,
+          pi.points_earned,
+          po.offer_type, 
+          po.offer_value,
+          get_product_offer_price(p.id, v_default_location_id) AS offer_price
+        FROM products p
+        INNER JOIN product_inventory pi 
+          ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id
+        INNER JOIN brands b 
+          ON b.id = p.brand_id 
+        LEFT JOIN product_offers po
+          ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
+          AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
+        WHERE p.is_active = true
+          AND p.is_deleted = false
+          AND b.is_active = true 
+          AND b.is_deleted = false
+          AND (p_brand_id IS NULL OR p.brand_id = p_brand_id)
+          AND (p_search IS NULL OR p.name_en ILIKE '%' || p_search || '%')
+        ORDER BY p.created_at DESC
+      ) x
+    )
+
+  )
+  INTO result;
+
+  RETURN result;
+END;$$;
+
+
+ALTER FUNCTION "public"."get_products_brand"("p_brand_id" "uuid", "p_search" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") RETURNS "jsonb"
@@ -2243,6 +2607,8 @@ CREATE OR REPLACE FUNCTION "public"."get_profile"() RETURNS json
   v_membership_type membership_type;
   v_membership_status membership_status;
   v_is_registered boolean; -- 🆕 Added variable
+  v_membership_start_date date; -- 🆕 Added variable
+  v_membership_end_date date;   -- 🆕 Added variable
   
   -- location fields 🆕
   v_location_id uuid;
@@ -2268,6 +2634,8 @@ BEGIN
     p.membership_type,
     p.membership_status,
     p.is_registered, -- 🆕 Fetching from table
+    p.membership_start_date, -- 🆕 Fetching from table
+    p.membership_end_date,   -- 🆕 Fetching from table
     p.total_points,
     p.default_pickup_location_id,
     pl.name,
@@ -2279,6 +2647,8 @@ BEGIN
     v_membership_type,
     v_membership_status,
     v_is_registered, -- 🆕 Mapping to variable
+    v_membership_start_date, -- 🆕 Mapping to variable
+    v_membership_end_date,   -- 🆕 Mapping to variable
     v_available_points,
     v_location_id,
     v_location_name,
@@ -2329,6 +2699,8 @@ BEGIN
       'membership_type', v_membership_type,
       'membership_status', v_membership_status,
       'is_registered', v_is_registered, -- 🆕 Included in JSON
+      'membership_start_date', v_membership_start_date, -- 🆕 Included in JSON
+      'membership_end_date', v_membership_end_date,     -- 🆕 Included in JSON
       'default_location', json_build_object( -- 🆕 Enhanced location object
         'id', v_location_id,
         'name', v_location_name,
@@ -2994,11 +3366,12 @@ BEGIN
     RETURN NEW; 
   END IF;
 
-  -- 3️⃣ Calculate potential earnings from items
+  -- 3️⃣ Calculate potential earnings (Filtering out removed items) 🛡️
   SELECT COALESCE(SUM(points_earned_at_purchase * quantity), 0)
   INTO v_earned
   FROM order_items
-  WHERE order_id = NEW.id;
+  WHERE order_id = NEW.id
+    AND removed_by_agent = false; -- 👈 Added this condition
 
   -- 4️⃣ Pro-rate earnings if it was a partial points payment
   -- (Optional: only if your system allows Split Payments)
@@ -3144,6 +3517,7 @@ CREATE OR REPLACE FUNCTION "public"."place_order"("p_payment_method" "public"."p
     AS $$DECLARE
   v_user_id uuid := auth.uid();
   v_default_location_id uuid;
+  v_allowed_methods "public"."payment_method"[];
   v_user_points integer;
   v_subtotal numeric(10,2);
   v_total_tax numeric(10,2);
@@ -3177,13 +3551,29 @@ BEGIN
   END IF;
 
   -- Fetch the strict default location, points from the profile
-  SELECT default_pickup_location_id, COALESCE(total_points, 0)
-  INTO v_default_location_id, v_user_points
-  FROM profiles WHERE id = v_user_id;
+  SELECT 
+    p.default_pickup_location_id, 
+    COALESCE(total_points, 0),
+    pl.allowed_payment_methods
+  INTO 
+    v_default_location_id, 
+    v_user_points,
+    v_allowed_methods
+  FROM profiles p
+  JOIN pickup_locations pl ON pl.id = p.default_pickup_location_id
+  WHERE p.id = v_user_id;
 
   IF v_default_location_id IS NULL THEN
     RAISE EXCEPTION 'Please select a pickup location in your profile before placing an order.'
       USING HINT = 'Please select a pickup location in your profile before placing an order.';
+  END IF;
+
+  /* ----------------------------------------
+     🆕 Payment Method Validation Logic
+  ---------------------------------------- */
+  IF NOT (p_payment_method = ANY(v_allowed_methods)) THEN
+    RAISE EXCEPTION 'PAYMENT_METHOD_NOT_ALLOWED'
+      USING HINT = 'The selected payment method is not accepted at this location.';
   END IF;
 
 /* ----------------------------------------
@@ -3642,23 +4032,46 @@ ALTER FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") OWNER TO 
 CREATE OR REPLACE FUNCTION "public"."referral_bonus_trigger"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'auth'
-    AS $$
-BEGIN
+    AS $$BEGIN
   -- Only award points when the referral status flips to 'completed'
-  IF NEW.status = 'completed' THEN
-    -- Use the explicit schema prefix for the add_points utility
-    PERFORM public.add_points(
-      NEW.referrer_id,
-      NEW.bonus_points_awarded,
-      'referral_bonus',
-      NULL,
-      'Referral bonus awarded'
-    );
+  -- IF NEW.status = 'completed' THEN
+  --   -- Use the explicit schema prefix for the add_points utility
+  --   PERFORM public.add_points(
+  --     NEW.referrer_id,
+  --     NEW.bonus_points_awarded,
+  --     'referral_bonus',
+  --     NULL,
+  --     'Referral bonus awarded'
+  --   );
+  -- END IF;
+
+    -- Only award points when the referral status flips to 'completed'
+  IF NEW.status = 'completed' AND OLD.status = 'pending' THEN
+    -- 1. Award points to the Referrer
+    IF NEW.bonus_points_awarded > 0 THEN
+      PERFORM public.add_points(
+        NEW.referrer_id,
+        NEW.bonus_points_awarded,
+        'referral_bonus',
+        NULL,
+        'Referral bonus awarded for inviting a friend'
+      );
+    END IF;
+
+    -- 2. Award points to the Referee (New User)
+    IF NEW.referee_bonus_points_awarded > 0 THEN
+      PERFORM public.add_points(
+        NEW.referee_id,
+        NEW.referee_bonus_points_awarded,
+        'referral_bonus',
+        NULL,
+        'Referral bonus awarded for using a referral code'
+      );
+    END IF;
   END IF;
   
   RETURN NEW;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."referral_bonus_trigger"() OWNER TO "postgres";
@@ -3730,6 +4143,7 @@ CREATE OR REPLACE FUNCTION "public"."register_customer_v2"("p_first_name" "text"
     v_is_already_registered boolean; -- 🆕
     v_result jsonb;
     v_referral_bonus integer;
+    v_referee_bonus integer;
 BEGIN
     -- 1. Security Check
     IF v_user_id IS NULL THEN
@@ -3759,6 +4173,24 @@ BEGIN
 
     IF trim(p_address) = '' THEN
         RAISE EXCEPTION 'Street address is required.';
+    END IF;
+
+    /* -----------------------------------------------------------
+       3️⃣ NEW: Strict Referral Code Existence Check
+    ----------------------------------------------------------- */
+    IF p_referral_code IS NOT NULL AND trim(p_referral_code) <> '' THEN
+        SELECT id INTO v_referrer_id 
+        FROM public.profiles 
+        WHERE referral_code = trim(p_referral_code) AND id <> v_user_id;
+
+        -- If a code was supplied but no matching referrer was found, fail fast
+        IF v_referrer_id IS NULL THEN
+            RAISE EXCEPTION 'The referral code entered is invalid or does not exist.'
+            USING 
+                DETAIL = 'REFERRAL_CODE_INVALID',
+                HINT = 'Please check the spelling of your friend''s code or leave it blank.',
+                ERRCODE = 'P0002'; -- Distinct custom error code for client-side handling
+        END IF;
     END IF;
 
     -- 2. Atomic Coupon Validation (Single-Row Logic) 🚀
@@ -3867,13 +4299,14 @@ BEGIN
         WHERE referral_code = p_referral_code AND id <> v_user_id;
 
         IF v_referrer_id IS NOT NULL THEN
-            -- Fetch bonus points from config
-            SELECT referral_bonus_points INTO v_referral_bonus 
+            -- Fetch bonus points from config (both referrer and referee)
+            SELECT referral_bonus_points, referee_bonus_points 
+            INTO v_referral_bonus, v_referee_bonus
             FROM public.referral_config 
             WHERE id = 1;
 
-            INSERT INTO public.referrals (referrer_id, referee_id, status, bonus_points_awarded)
-            VALUES (v_referrer_id, v_user_id, 'pending', COALESCE(v_referral_bonus, 500))
+            INSERT INTO public.referrals (referrer_id, referee_id, status, bonus_points_awarded, referee_bonus_points_awarded)
+            VALUES (v_referrer_id, v_user_id, 'pending', COALESCE(v_referral_bonus, 0), COALESCE(v_referee_bonus, 0))
             ON CONFLICT (referrer_id, referee_id) DO NOTHING;
         END IF;
     END IF;
@@ -4415,21 +4848,8 @@ CREATE TABLE IF NOT EXISTS "public"."membership_config" (
     CONSTRAINT "membership_config_id_check" CHECK (("id" = 1))
 );
 
+
 ALTER TABLE "public"."membership_config" OWNER TO "postgres";
-
-CREATE TABLE IF NOT EXISTS "public"."referral_config" (
-    "id" integer NOT NULL,
-    "referral_bonus_points" integer DEFAULT 500,
-    "updated_at" timestamp with time zone DEFAULT "now"(),
-    CONSTRAINT "referral_config_id_check" CHECK (("id" = 1))
-);
-
-ALTER TABLE "public"."referral_config" OWNER TO "postgres";
-
--- Seed data for referral_config
-INSERT INTO "public"."referral_config" ("id", "referral_bonus_points")
-VALUES (1, 500)
-ON CONFLICT ("id") DO NOTHING;
 
 
 CREATE TABLE IF NOT EXISTS "public"."membership_coupon" (
@@ -4577,11 +4997,16 @@ CREATE TABLE IF NOT EXISTS "public"."pickup_locations" (
     "created_at" timestamp with time zone DEFAULT "now"(),
     "is_active" boolean DEFAULT true NOT NULL,
     "name_fr" "text",
-    "address_fr" "text"
+    "address_fr" "text",
+    "allowed_payment_methods" "public"."payment_method"[] DEFAULT ARRAY['cash_at_pickup'::"public"."payment_method", 'card'::"public"."payment_method", 'points'::"public"."payment_method"]
 );
 
 
 ALTER TABLE "public"."pickup_locations" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."pickup_locations"."allowed_payment_methods" IS 'List of payment methods accepted at this specific location';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."products" (
@@ -4836,6 +5261,18 @@ CREATE TABLE IF NOT EXISTS "public"."product_offers" (
 ALTER TABLE "public"."product_offers" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."referral_config" (
+    "id" integer NOT NULL,
+    "referral_bonus_points" integer DEFAULT 500,
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "referee_bonus_points" integer DEFAULT 200,
+    CONSTRAINT "referral_config_id_check" CHECK (("id" = 1))
+);
+
+
+ALTER TABLE "public"."referral_config" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."referrals" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "referrer_id" "uuid",
@@ -4843,7 +5280,8 @@ CREATE TABLE IF NOT EXISTS "public"."referrals" (
     "status" "public"."referral_status" DEFAULT 'pending'::"public"."referral_status",
     "bonus_points_awarded" integer DEFAULT 0,
     "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"()
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "referee_bonus_points_awarded" integer DEFAULT 0
 );
 
 
@@ -5057,6 +5495,11 @@ ALTER TABLE ONLY "public"."profiles"
 
 ALTER TABLE ONLY "public"."profiles"
     ADD CONSTRAINT "profiles_stripe_customer_id_key" UNIQUE ("stripe_customer_id");
+
+
+
+ALTER TABLE ONLY "public"."referral_config"
+    ADD CONSTRAINT "referral_config_pkey" PRIMARY KEY ("id");
 
 
 
@@ -5512,6 +5955,8 @@ CREATE POLICY "Admins can insert taxes" ON "public"."taxes" FOR INSERT WITH CHEC
 
 CREATE POLICY "Admins can manage membership config" ON "public"."membership_config" TO "authenticated" USING ("public"."is_admin"()) WITH CHECK (("public"."is_admin"() AND ("id" = 1)));
 
+
+
 CREATE POLICY "Admins can manage referral config" ON "public"."referral_config" TO "authenticated" USING ("public"."is_admin"()) WITH CHECK (("public"."is_admin"() AND ("id" = 1)));
 
 
@@ -5612,8 +6057,6 @@ CREATE POLICY "Agents view own pickup location" ON "public"."pickup_locations" F
 
 
 CREATE POLICY "Anyone can view membership config" ON "public"."membership_config" FOR SELECT USING (true);
-
-CREATE POLICY "Anyone can view referral config" ON "public"."referral_config" FOR SELECT USING (true);
 
 
 
@@ -5742,7 +6185,6 @@ ALTER TABLE "public"."favorites" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."membership_config" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "public"."referral_config" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."membership_coupon" ENABLE ROW LEVEL SECURITY;
@@ -5788,6 +6230,9 @@ ALTER TABLE "public"."products" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."profiles" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."referral_config" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."referrals" ENABLE ROW LEVEL SECURITY;
@@ -6037,37 +6482,40 @@ GRANT ALL ON FUNCTION "public"."activate_regular_membership"("p_user_id" "uuid")
 
 
 
-GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") TO "anon";
-GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "anon";
+REVOKE ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."assert_not_blocked"() TO "anon";
-GRANT ALL ON FUNCTION "public"."assert_not_blocked"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."apply_coupon"("p_coupon_code" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."apply_coupon"("p_coupon_code" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."apply_coupon"("p_coupon_code" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."assert_not_blocked"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."assert_not_blocked"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."auto_expire_memberships"() TO "anon";
-GRANT ALL ON FUNCTION "public"."auto_expire_memberships"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."auto_expire_memberships"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."auto_expire_memberships"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid", "p_prepay_plan_id" "uuid") TO "service_role";
 
@@ -6079,153 +6527,175 @@ GRANT ALL ON FUNCTION "public"."generate_order_number"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_admin_dashboard_insights"() TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_admin_dashboard_insights"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_admin_dashboard_insights"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_admin_dashboard_insights"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_agent_available_products"("p_search" "text") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_agent_available_products"("p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_agent_available_products"("p_search" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_agent_available_products"("p_search" "text") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_agent_order_detail"("p_order_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_agent_orders"("p_status" "public"."order_status") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_agent_report"("p_date_from" "date", "p_date_to" "date", "p_agent_id" "uuid", "p_location_id" "uuid", "p_page" integer, "p_page_size" integer) TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_all_brands"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_all_brands"() TO "anon";
+GRANT ALL ON FUNCTION "public"."get_all_brands"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_all_brands"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."get_all_pickup_locations"() TO "anon";
+GRANT ALL ON FUNCTION "public"."get_all_pickup_locations"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_all_pickup_locations"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_checkout_details"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_membership_type" "text", "p_membership_status" "text", "p_page" integer, "p_page_size" integer) TO "anon";
+GRANT ALL ON FUNCTION "public"."get_home_data_v1"("p_location_id" "uuid", "p_category_id" "uuid", "p_search" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_home_data_v1"("p_location_id" "uuid", "p_category_id" "uuid", "p_search" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_home_data_v1"("p_location_id" "uuid", "p_category_id" "uuid", "p_search" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_membership_type" "text", "p_membership_status" "text", "p_page" integer, "p_page_size" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_membership_type" "text", "p_membership_status" "text", "p_page" integer, "p_page_size" integer) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_membership_report"("p_interval" "text", "p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_membership_type" "text", "p_membership_status" "text", "p_page" integer, "p_page_size" integer) TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_my_cart_with_offers"() TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_my_cart_with_offers"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_my_cart_with_offers"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_my_cart_with_offers"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_points_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_transaction_type" "text", "p_page" integer, "p_page_size" integer) TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_product_detail"("p_product_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_product_detail"("p_product_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_product_detail"("p_product_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_product_detail"("p_product_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_product_offer_price"("p_product_id" "uuid", "p_location_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_product_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_category_id" "uuid", "p_brand_id" "uuid", "p_page" integer, "p_page_size" integer) TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_products_brand"("p_brand_id" "uuid", "p_search" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_products_brand"("p_brand_id" "uuid", "p_search" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."get_products_brand"("p_brand_id" "uuid", "p_search" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_products_brand"("p_brand_id" "uuid", "p_search" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_products_by_banner"("p_banner_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_search" "text") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_search" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_products_categories"("p_category_id" "uuid", "p_search" "text") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_profile"() TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_profile"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_profile"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_profile"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_sales_report"("p_date_from" "date", "p_date_to" "date", "p_location_id" "uuid", "p_status" "text", "p_payment_method" "text", "p_page" integer, "p_page_size" integer) TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_today_notifications"() TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_today_notifications"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_today_notifications"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_today_notifications"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_user_orders"("p_status" "public"."order_status") TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_user_orders"("p_status" "public"."order_status") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_user_orders"("p_status" "public"."order_status") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_user_orders"("p_status" "public"."order_status") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_user_points_summary"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_user_points_summary"() TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_user_role"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_user_role"() TO "anon";
 GRANT ALL ON FUNCTION "public"."get_user_role"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_user_role"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "anon";
-GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."handle_email_verification_update"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."handle_email_verification_update"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "anon";
-GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."handle_new_user"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."handle_referral_completion_on_order"() TO "anon";
-GRANT ALL ON FUNCTION "public"."handle_referral_completion_on_order"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."handle_referral_completion_on_order"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."handle_referral_completion_on_order"() TO "service_role";
 
 
@@ -6236,50 +6706,44 @@ GRANT ALL ON FUNCTION "public"."is_admin"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."is_blocked"() TO "anon";
 GRANT ALL ON FUNCTION "public"."is_blocked"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."is_blocked"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."mark_notification_as_read"("p_notification_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."offer_notification_trigger"() TO "anon";
-GRANT ALL ON FUNCTION "public"."offer_notification_trigger"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."offer_notification_trigger"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."offer_notification_trigger"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."order_points_trigger"() TO "anon";
-GRANT ALL ON FUNCTION "public"."order_points_trigger"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."order_points_trigger"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."order_points_trigger"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."orders_notification_trigger"() TO "anon";
-GRANT ALL ON FUNCTION "public"."orders_notification_trigger"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."orders_notification_trigger"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."orders_notification_trigger"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."place_order"("p_payment_method" "public"."payment_method") TO "anon";
+REVOKE ALL ON FUNCTION "public"."place_order"("p_payment_method" "public"."payment_method") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."place_order"("p_payment_method" "public"."payment_method") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."place_order"("p_payment_method" "public"."payment_method") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."prepay_notifications_trigger"() TO "anon";
-GRANT ALL ON FUNCTION "public"."prepay_notifications_trigger"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."prepay_notifications_trigger"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."prepay_notifications_trigger"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."process_weekly_prepay_bonus"() TO "anon";
-GRANT ALL ON FUNCTION "public"."process_weekly_prepay_bonus"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."process_weekly_prepay_bonus"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."process_weekly_prepay_bonus"() TO "service_role";
 
 
@@ -6289,31 +6753,28 @@ GRANT ALL ON FUNCTION "public"."promote_user_to_agent"("p_user_id" "uuid", "p_lo
 
 
 
-GRANT ALL ON FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") TO "anon";
-GRANT ALL ON FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."recalculate_order_total"("p_order_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "anon";
-GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."referral_bonus_trigger"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."referral_bonus_trigger"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."referral_notifications_trigger"() TO "anon";
-GRANT ALL ON FUNCTION "public"."referral_notifications_trigger"() TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."referral_notifications_trigger"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."referral_notifications_trigger"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text", "p_coupon_code" "text") TO "anon";
+REVOKE ALL ON FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text", "p_coupon_code" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text", "p_coupon_code" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_name" "text", "p_gender" "public"."gender_type", "p_email" "text", "p_nationality" "text", "p_state" "text", "p_city" "text", "p_address" "text", "p_postal_code" "text", "p_location_id" "uuid", "p_referral_code" "text", "p_coupon_code" "text") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "anon";
+REVOKE ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text") TO "service_role";
 
@@ -6330,25 +6791,25 @@ GRANT ALL ON FUNCTION "public"."set_order_number"() TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "anon";
+REVOKE ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."suggest_alternative_product"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") TO "anon";
+REVOKE ALL ON FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "anon";
+REVOKE ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."upsert_product_with_inventory"("p_id" "uuid", "p_name_en" "text", "p_name_fr" "text", "p_brand_id" "uuid", "p_category_id" "uuid", "p_quantity_label" "text", "p_image_url" "text", "p_tax_id" "uuid", "p_is_active" boolean, "p_inventory" "jsonb") TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") TO "anon";
+REVOKE ALL ON FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."validate_membership_coupon"("p_coupon_code" "text") TO "service_role";
 
@@ -6420,10 +6881,6 @@ GRANT ALL ON TABLE "public"."favorites" TO "service_role";
 GRANT ALL ON TABLE "public"."membership_config" TO "anon";
 GRANT ALL ON TABLE "public"."membership_config" TO "authenticated";
 GRANT ALL ON TABLE "public"."membership_config" TO "service_role";
-
-GRANT ALL ON TABLE "public"."referral_config" TO "anon";
-GRANT ALL ON TABLE "public"."referral_config" TO "authenticated";
-GRANT ALL ON TABLE "public"."referral_config" TO "service_role";
 
 
 
@@ -6544,6 +7001,12 @@ GRANT ALL ON TABLE "public"."product_inventory" TO "service_role";
 GRANT ALL ON TABLE "public"."product_offers" TO "anon";
 GRANT ALL ON TABLE "public"."product_offers" TO "authenticated";
 GRANT ALL ON TABLE "public"."product_offers" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."referral_config" TO "anon";
+GRANT ALL ON TABLE "public"."referral_config" TO "authenticated";
+GRANT ALL ON TABLE "public"."referral_config" TO "service_role";
 
 
 
