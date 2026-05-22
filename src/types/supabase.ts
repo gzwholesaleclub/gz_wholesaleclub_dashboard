@@ -466,6 +466,45 @@ export type Database = {
           },
         ]
       }
+      order_alternative_items: {
+        Row: {
+          alternative_request_id: string
+          created_at: string | null
+          id: string
+          product_id: string
+          suggested_quantity: number
+        }
+        Insert: {
+          alternative_request_id: string
+          created_at?: string | null
+          id?: string
+          product_id: string
+          suggested_quantity?: number
+        }
+        Update: {
+          alternative_request_id?: string
+          created_at?: string | null
+          id?: string
+          product_id?: string
+          suggested_quantity?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_alternative_items_product_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_alternative_items_request_fkey"
+            columns: ["alternative_request_id"]
+            isOneToOne: false
+            referencedRelation: "order_alternative_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       order_alternative_requests: {
         Row: {
           created_at: string | null
@@ -477,8 +516,6 @@ export type Database = {
           status:
             | Database["public"]["Enums"]["alternative_request_status"]
             | null
-          suggested_product_id: string
-          suggested_quantity: number
           updated_at: string | null
         }
         Insert: {
@@ -491,8 +528,6 @@ export type Database = {
           status?:
             | Database["public"]["Enums"]["alternative_request_status"]
             | null
-          suggested_product_id: string
-          suggested_quantity?: number
           updated_at?: string | null
         }
         Update: {
@@ -505,8 +540,6 @@ export type Database = {
           status?:
             | Database["public"]["Enums"]["alternative_request_status"]
             | null
-          suggested_product_id?: string
-          suggested_quantity?: number
           updated_at?: string | null
         }
         Relationships: [
@@ -534,7 +567,7 @@ export type Database = {
           {
             foreignKeyName: "order_alternative_requests_order_item_id_fkey"
             columns: ["order_item_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "order_items"
             referencedColumns: ["id"]
           },
@@ -557,13 +590,6 @@ export type Database = {
             columns: ["requested_by"]
             isOneToOne: false
             referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "order_alternative_requests_suggested_product_id_fkey"
-            columns: ["suggested_product_id"]
-            isOneToOne: false
-            referencedRelation: "products"
             referencedColumns: ["id"]
           },
         ]
@@ -641,22 +667,17 @@ export type Database = {
       }
       orders: {
         Row: {
-          amount_paid_online: number | null
           cancelled_at: string | null
           cancelled_by: Database["public"]["Enums"]["user_role"] | null
-          cash_balance_due: number | null
           created_at: string | null
           id: string
-          online_payment_status:
-            | Database["public"]["Enums"]["payment_status"]
-            | null
           order_number: string
           payment_id: string | null
           payment_method: Database["public"]["Enums"]["payment_method"] | null
+          payment_status: Database["public"]["Enums"]["payment_status"] | null
           pickup_location_id: string | null
           processed_by_agent_id: string | null
           rejected_reason: string | null
-          service_charge_amount: number | null
           status: Database["public"]["Enums"]["order_status"] | null
           subtotal_amount: number | null
           tax_amount: number | null
@@ -666,22 +687,17 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
-          amount_paid_online?: number | null
           cancelled_at?: string | null
           cancelled_by?: Database["public"]["Enums"]["user_role"] | null
-          cash_balance_due?: number | null
           created_at?: string | null
           id?: string
-          online_payment_status?:
-            | Database["public"]["Enums"]["payment_status"]
-            | null
           order_number: string
           payment_id?: string | null
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          payment_status?: Database["public"]["Enums"]["payment_status"] | null
           pickup_location_id?: string | null
           processed_by_agent_id?: string | null
           rejected_reason?: string | null
-          service_charge_amount?: number | null
           status?: Database["public"]["Enums"]["order_status"] | null
           subtotal_amount?: number | null
           tax_amount?: number | null
@@ -691,22 +707,17 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
-          amount_paid_online?: number | null
           cancelled_at?: string | null
           cancelled_by?: Database["public"]["Enums"]["user_role"] | null
-          cash_balance_due?: number | null
           created_at?: string | null
           id?: string
-          online_payment_status?:
-            | Database["public"]["Enums"]["payment_status"]
-            | null
           order_number?: string
           payment_id?: string | null
           payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          payment_status?: Database["public"]["Enums"]["payment_status"] | null
           pickup_location_id?: string | null
           processed_by_agent_id?: string | null
           rejected_reason?: string | null
-          service_charge_amount?: number | null
           status?: Database["public"]["Enums"]["order_status"] | null
           subtotal_amount?: number | null
           tax_amount?: number | null
@@ -1447,6 +1458,27 @@ export type Database = {
           },
         ]
       }
+      referral_config: {
+        Row: {
+          id: number
+          referee_bonus_points: number | null
+          referral_bonus_points: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          id: number
+          referee_bonus_points?: number | null
+          referral_bonus_points?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          id?: number
+          referee_bonus_points?: number | null
+          referral_bonus_points?: number | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       referrals: {
         Row: {
           bonus_points_awarded: number | null
@@ -1718,6 +1750,7 @@ export type Database = {
           order_id: string | null
           order_number: string | null
           payment_method: Database["public"]["Enums"]["payment_method"] | null
+          payment_status: Database["public"]["Enums"]["payment_status"] | null
           pickup_location_address: string | null
           pickup_location_id: string | null
           pickup_location_name: string | null
@@ -1743,7 +1776,6 @@ export type Database = {
           pickup_location_address: string | null
           pickup_location_id: string | null
           pickup_location_name: string | null
-          service_charge_amount: number | null
           status: Database["public"]["Enums"]["order_status"] | null
           subtotal_amount: number | null
           tax_amount: number | null
@@ -1792,8 +1824,17 @@ export type Database = {
           p_order_id: string
           p_reason?: string
         }
+        Returns: Json
+      }
+      agent_update_order_status_old: {
+        Args: {
+          p_new_status: Database["public"]["Enums"]["order_status"]
+          p_order_id: string
+          p_reason?: string
+        }
         Returns: undefined
       }
+      apply_coupon: { Args: { p_coupon_code: string }; Returns: Json }
       assert_not_blocked: { Args: never; Returns: undefined }
       auto_expire_memberships: { Args: never; Returns: undefined }
       cancel_order: { Args: { p_order_id: string }; Returns: undefined }
@@ -1829,9 +1870,19 @@ export type Database = {
         }
         Returns: Json
       }
+      get_all_brands: { Args: never; Returns: Json }
+      get_all_pickup_locations: { Args: never; Returns: Json }
       get_checkout_details: { Args: never; Returns: Json }
       get_home_data: {
         Args: { p_category_id?: string; p_search?: string }
+        Returns: Json
+      }
+      get_home_data_v1: {
+        Args: {
+          p_category_id?: string
+          p_location_id?: string
+          p_search?: string
+        }
         Returns: Json
       }
       get_membership_report: {
@@ -1876,6 +1927,10 @@ export type Database = {
         }
         Returns: Json
       }
+      get_products_brand: {
+        Args: { p_brand_id?: string; p_search?: string }
+        Returns: Json
+      }
       get_products_by_banner: { Args: { p_banner_id: string }; Returns: Json }
       get_products_categories: {
         Args: { p_category_id?: string; p_search?: string }
@@ -1908,7 +1963,19 @@ export type Database = {
         Args: { p_notification_id: string }
         Returns: undefined
       }
-      place_order: {
+      modify_confirmed_order_payment_method: {
+        Args: {
+          p_new_payment_method: Database["public"]["Enums"]["payment_method"]
+          p_order_id: string
+        }
+        Returns: Json
+      }
+      pay_confirmed_order_with_points: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
+      place_order: { Args: never; Returns: Json }
+      place_order_old: {
         Args: {
           p_payment_method: Database["public"]["Enums"]["payment_method"]
         }
@@ -1941,6 +2008,14 @@ export type Database = {
         Returns: Json
       }
       resolve_alternative_product: {
+        Args: {
+          p_action: string
+          p_chosen_item_id?: string
+          p_request_id: string
+        }
+        Returns: Json
+      }
+      resolve_alternative_product_old: {
         Args: { p_action: string; p_request_id: string }
         Returns: undefined
       }
@@ -1948,7 +2023,14 @@ export type Database = {
         Args: { p_order_id: string }
         Returns: Json
       }
-      suggest_alternative_product: {
+      settle_confirmed_order: {
+        Args: {
+          p_order_id: string
+          p_target_method: Database["public"]["Enums"]["payment_method"]
+        }
+        Returns: Json
+      }
+      suggest_alternative_product_old: {
         Args: {
           p_note?: string
           p_order_id: string
@@ -1957,6 +2039,15 @@ export type Database = {
           p_suggested_product_id: string
         }
         Returns: undefined
+      }
+      suggest_alternative_products: {
+        Args: {
+          p_note?: string
+          p_order_id: string
+          p_order_item_id: string
+          p_suggestions: Json
+        }
+        Returns: Json
       }
       update_user_default_location: {
         Args: { p_location_id: string }
