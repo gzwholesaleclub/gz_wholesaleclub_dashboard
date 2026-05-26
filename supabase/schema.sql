@@ -1112,6 +1112,7 @@ BEGIN
       'order_number', o.order_number,
       'status', o.status,
       'payment_method', o.payment_method,
+      'payment_status', o.payment_status,
       'subtotal_amount', o.subtotal_amount,
       'tax_amount', o.tax_amount,
       'total_amount', o.total_amount,
@@ -2979,6 +2980,7 @@ BEGIN
       'order_number', o.order_number,
       'status', o.status,
       'payment_method', o.payment_method,
+      'payment_status',o.payment_status,
       'subtotal_amount', o.subtotal_amount,
       'tax_amount', o.tax_amount,
       'total_amount', o.total_amount,
@@ -5035,83 +5037,139 @@ $$;
 ALTER FUNCTION "public"."settle_confirmed_order"("p_order_id" "uuid", "p_target_method" "public"."payment_method") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."suggest_alternative_product_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text" DEFAULT NULL::"text") RETURNS "void"
+CREATE OR REPLACE FUNCTION "public"."suggest_alternative_products"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
     AS $$DECLARE
   v_customer_id uuid;
+  v_request_id uuid;
+  v_order_number text; -- 🆕 Variable to hold the order identifier for the response
+  v_existing_status text;
 BEGIN
-  /* ----------------------------------------
-     1️⃣ Validate agent & ensure order is ACTIVE
-  ---------------------------------------- */
-  SELECT o.user_id
-  INTO v_customer_id
-  FROM orders o
-  JOIN profiles a ON a.id = auth.uid()
-  WHERE o.id = p_order_id
-    AND a.role = 'agent'
-    AND o.pickup_location_id = a.assigned_location_id
-    -- 🛡️ BUG FIX: Prevent changes to final states
+  /* 1️⃣ Verify Agent Status and Order State */
+  -- 🆕 Plucked order_number directly into our tracking variables early
+  SELECT o.user_id, o.order_number 
+  INTO v_customer_id, v_order_number
+  FROM public.orders o
+  JOIN public.profiles a ON a.id = auth.uid()
+  WHERE o.id = p_order_id 
+    AND a.role = 'agent' 
+    AND o.pickup_location_id = a.assigned_location_id 
     AND o.status = 'pending';
 
   IF v_customer_id IS NULL THEN
-    RAISE EXCEPTION 'Unauthorized or Order is in a final state (Completed/Rejected/Cancelled)';
+    RAISE EXCEPTION 'Unauthorized or Order is in a final state';
   END IF;
 
-  /* 2️⃣ Inline validation check: Verify item exists and is NOT already removed */
+  /* 2️⃣ Validation: Check that parent item exists */
   IF NOT EXISTS (
-    SELECT 1 
-    FROM order_items 
-    WHERE id = p_order_item_id 
-      AND order_id = p_order_id 
-      AND removed_by_agent = false
+    SELECT 1 FROM public.order_items 
+    WHERE id = p_order_item_id AND order_id = p_order_id
   ) THEN
-    RAISE EXCEPTION 'Order item not found or already removed'
-      USING HINT = 'This order item has already been modified or removed by an agent.';
+    RAISE EXCEPTION 'Order item not found';
   END IF;
 
+  /* 3️⃣ Fetch Existing Parent Tracker Row */
+  SELECT id, status INTO v_request_id, v_existing_status
+  FROM public.order_alternative_requests
+  WHERE order_id = p_order_id AND order_item_id = p_order_item_id
+  ORDER BY created_at DESC
+  LIMIT 1;
 
-  /* ----------------------------------------
-     2️⃣ Create alternative suggestion
-  ---------------------------------------- */
-  INSERT INTO order_alternative_requests (
-    order_id,
-    order_item_id,
-    suggested_product_id,
-    suggested_quantity,
-    requested_by,
-    note
-  )
-  VALUES (
-    p_order_id,
-    p_order_item_id,
-    p_suggested_product_id,
-    p_quantity,
-    auth.uid(),
-    p_note
-  );
+  /* 4️⃣ Conditional Upsert & Process Child Items */
+  IF v_request_id IS NOT NULL AND v_existing_status = 'pending' THEN
+    -- 🔄 Parent is pending: Update notes and refresh the items array
+    UPDATE public.order_alternative_requests
+    SET note = p_note,
+        updated_at = now()
+    WHERE id = v_request_id;
 
-  /* ----------------------------------------
-     3️⃣ Notify customer
-  ---------------------------------------- */
-  PERFORM create_notification(
-    v_customer_id,
-    'alternative_suggested',  
-    'An alternative product has been suggested for your order.',
-    p_order_id,
-    NULL
-  );
+    -- 🗑️ Clear out old child items to make room for the new array
+    DELETE FROM public.order_alternative_items
+    WHERE alternative_request_id = v_request_id;
+
+    /* 5️⃣ Bulk Insert Child Items Array */
+    INSERT INTO public.order_alternative_items (alternative_request_id, product_id, suggested_quantity)
+    SELECT v_request_id, raw_rows.product_id, raw_rows.quantity
+    FROM jsonb_to_recordset(p_suggestions) AS raw_rows(product_id uuid, quantity integer);
+
+    /* 6️⃣ Notify Customer */
+    PERFORM public.create_notification(
+      v_customer_id, 
+      'alternative_suggested'::public.notification_event, 
+      'Alternative options have been updated for your order.', 
+      p_order_id, 
+      NULL
+    );
+
+    -- Ensure original item stays marked as removed
+    UPDATE public.order_items
+    SET removed_by_agent = true, 
+        removal_reason = COALESCE(p_note, 'Item unavailable'), 
+        updated_at = now()
+    WHERE id = p_order_item_id AND order_id = p_order_id;
+
+    /* 7️⃣ Return Success Response */
+    RETURN jsonb_build_object(
+      'success', true,
+      'message', 'Alternative product options updated and customer notified successfully.',
+      'order_id', p_order_id,
+      'order_number', v_order_number,
+      'alternative_request_id', v_request_id
+    );
+
+  ELSIF v_request_id IS NOT NULL AND v_existing_status != 'pending' THEN
+    -- 🛑 Parent exists but is resolved/finalized: Do nothing, do not create a new parent
+    RETURN jsonb_build_object(
+      'success', false,
+      'message', 'Alternative request has already been resolved and cannot be modified.',
+      'order_id', p_order_id,
+      'order_number', v_order_number,
+      'alternative_request_id', v_request_id
+    );
+
+  ELSE
+    -- 🆕 No parent record ever existed: Create the initial baseline request
+    UPDATE public.order_items
+    SET removed_by_agent = true, 
+        removal_reason = COALESCE(p_note, 'Item unavailable'), 
+        updated_at = now()
+    WHERE id = p_order_item_id AND order_id = p_order_id;
+
+    INSERT INTO public.order_alternative_requests (order_id, order_item_id, requested_by, note, status)
+    VALUES (p_order_id, p_order_item_id, auth.uid(), p_note, 'pending')
+    RETURNING id INTO v_request_id;
+
+    INSERT INTO public.order_alternative_items (alternative_request_id, product_id, suggested_quantity)
+    SELECT v_request_id, raw_rows.product_id, raw_rows.quantity
+    FROM jsonb_to_recordset(p_suggestions) AS raw_rows(product_id uuid, quantity integer);
+
+    PERFORM public.create_notification(
+      v_customer_id, 
+      'alternative_suggested'::public.notification_event, 
+      'Alternative options have been suggested for your order.', 
+      p_order_id, 
+      NULL
+    );
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'message', 'Alternative product options submitted and customer notified successfully.',
+      'order_id', p_order_id,
+      'order_number', v_order_number,
+      'alternative_request_id', v_request_id
+    );
+  END IF;
 END;$$;
 
 
-ALTER FUNCTION "public"."suggest_alternative_product_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."suggest_alternative_products"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."suggest_alternative_products"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."suggest_alternative_products_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_customer_id uuid;
   v_request_id uuid;
   v_order_number text; -- 🆕 Variable to hold the order identifier for the response
@@ -5177,7 +5235,7 @@ BEGIN
 END;$$;
 
 
-ALTER FUNCTION "public"."suggest_alternative_products"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."suggest_alternative_products_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."update_user_default_location"("p_location_id" "uuid") RETURNS "jsonb"
@@ -5658,6 +5716,7 @@ CREATE OR REPLACE VIEW "public"."order_details" WITH ("security_invoker"='on') A
     "o"."order_number",
     "o"."status",
     "o"."payment_method",
+    "o"."payment_status",
     "o"."subtotal_amount",
     "o"."tax_amount",
     "o"."total_amount",
@@ -7418,15 +7477,15 @@ GRANT ALL ON FUNCTION "public"."settle_confirmed_order"("p_order_id" "uuid", "p_
 
 
 
-REVOKE ALL ON FUNCTION "public"."suggest_alternative_product_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."suggest_alternative_product_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."suggest_alternative_product_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggested_product_id" "uuid", "p_quantity" integer, "p_note" "text") TO "service_role";
-
-
-
 GRANT ALL ON FUNCTION "public"."suggest_alternative_products"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") TO "anon";
 GRANT ALL ON FUNCTION "public"."suggest_alternative_products"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."suggest_alternative_products"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."suggest_alternative_products_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."suggest_alternative_products_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."suggest_alternative_products_old"("p_order_id" "uuid", "p_order_item_id" "uuid", "p_suggestions" "jsonb", "p_note" "text") TO "service_role";
 
 
 
