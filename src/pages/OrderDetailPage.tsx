@@ -149,6 +149,36 @@ const OrderDetailPage = () => {
     }
   };
 
+  const getPaymentStatusColor = (status: string) => {
+    switch (status) {
+      case "success":
+        return "bg-green-100 text-green-800";
+      case "initiated":
+        return "bg-yellow-100 text-yellow-800";
+      case "failed":
+        return "bg-red-100 text-red-800";
+      case "refunded":
+        return "bg-blue-100 text-blue-800";
+      default:
+        return "bg-gray-100 text-gray-800";
+    }
+  };
+
+  const formatPaymentStatus = (status: string) => {
+    switch (status) {
+      case "success":
+        return "Paid";
+      case "initiated":
+        return "Pending";
+      case "failed":
+        return "Failed";
+      case "refunded":
+        return "Refunded";
+      default:
+        return status ? status.charAt(0).toUpperCase() + status.slice(1) : "N/A";
+    }
+  };
+
   return (
     <>
       <SiteHeader title="Order Details" />
@@ -190,16 +220,13 @@ const OrderDetailPage = () => {
                             Order Details
                           </h2>
                           <p className="mt-1 text-sm text-gray-600">
-                            {order.order_number}
+                            {order.order_number} - {formatDateLong(order.created_at || "")}
                           </p>
                         </div>
                       </div>
                       <div className="flex items-center space-x-2">
                         <Badge className={getOrderStatusColor(order.status || "")}>
                           {formatOrderStatus(order.status || "")}
-                        </Badge>
-                        <Badge className={getPaymentMethodColor(order.payment_method || "")}>
-                          {formatPaymentMethod(order.payment_method || "")}
                         </Badge>
                       </div>
                     </div>
@@ -231,9 +258,9 @@ const OrderDetailPage = () => {
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-sm font-medium text-gray-500">Order Date</dt>
-                          <dd className="mt-1 text-sm text-gray-900">
-                            {formatDateLong(order.created_at || "")}
+                          <dt className="text-sm font-medium text-gray-500">Order Status</dt>
+                          <dd className="mt-1">
+                            <Badge className={getPaymentStatusColor(order.payment_status || "")}>{formatPaymentStatus(order.payment_status || "")}</Badge>
                           </dd>
                         </div>
                         {order.status === 'rejected' && order.rejected_reason && (
@@ -258,8 +285,8 @@ const OrderDetailPage = () => {
                             <div
                               key={item.order_item_id || index}
                               className={`flex items-center space-x-4 p-4 border rounded-lg ${item.removed_by_agent
-                                  ? 'border-red-200 bg-red-50'
-                                  : 'border-gray-200'
+                                ? 'border-red-200 bg-red-50'
+                                : 'border-gray-200'
                                 }`}
                             >
                               <img
@@ -274,8 +301,8 @@ const OrderDetailPage = () => {
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center justify-between">
                                   <h4 className={`text-sm font-medium truncate ${item.removed_by_agent
-                                      ? 'text-red-700 line-through'
-                                      : 'text-gray-900'
+                                    ? 'text-red-700 line-through'
+                                    : 'text-gray-900'
                                     }`}>
                                     {item.product_name_en || item.product_name_fr || 'Unknown Product'}
                                   </h4>
@@ -302,8 +329,8 @@ const OrderDetailPage = () => {
                               </div>
                               <div className="text-right">
                                 <p className={`text-sm font-medium ${item.removed_by_agent
-                                    ? 'text-red-700 line-through'
-                                    : 'text-gray-900'
+                                  ? 'text-red-700 line-through'
+                                  : 'text-gray-900'
                                   }`}>
                                   {formatUSD(item.price_at_purchase)}
                                 </p>
@@ -351,63 +378,6 @@ const OrderDetailPage = () => {
                         </dl>
                       </div>
                     </div>
-
-                    {/* Payment Summary Subsection */}
-                    <div>
-                      <h3 className="text-lg font-medium text-gray-900 mb-4 pb-2 border-b border-gray-200">Payment Summary</h3>
-                      <div className="bg-indigo-50 rounded-lg p-4 border border-indigo-100">
-                        <dl className="space-y-3">
-                          {order.payment_method === 'points' && (
-                            <div className="flex justify-between items-center py-2 border-b border-indigo-200/50">
-                              <dt className="text-sm text-indigo-600 font-medium">Points Redeemed</dt>
-                              <dd className="text-sm font-bold text-indigo-900">
-                                {order.total_points_redeemed?.toLocaleString() || "0"} pts 
-                                <span className="ml-1 text-xs font-normal text-indigo-500">
-                                  ({formatUSD((order.total_points_redeemed || 0) / 100)})
-                                </span>
-                              </dd>
-                            </div>
-                          )}
-
-                          {order.payment_method === 'card' && (
-                            <div className="flex justify-between items-center py-2 border-b border-indigo-200/50">
-                              <dt className="text-sm text-indigo-600 font-medium">Amount Paid Online</dt>
-                              <dd className="text-sm font-bold text-indigo-900">
-                                {formatUSD(order.amount_paid_online || 0)}
-                              </dd>
-                            </div>
-                          )}
-
-                          {order.cash_balance_due !== 0 && (
-                            <div className="flex justify-between items-center py-2">
-                              <dt className={`text-sm font-medium ${order.cash_balance_due! > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                                {order.status === 'completed' 
-                                  ? (order.cash_balance_due! > 0 ? 'Extra received cash' : 'Refunded to customer')
-                                  : (order.cash_balance_due! > 0 ? 'Amount to be paid at pickup location' : 'To be refunded at pickup location')
-                                }
-                              </dt>
-                              <dd className={`text-sm font-bold ${order.cash_balance_due! > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-                                {formatUSD(Math.abs(order.cash_balance_due || 0))}
-                              </dd>
-                            </div>
-                          )}
-
-                          {order.cash_balance_due === 0 && (
-                            <div className="flex justify-between items-center py-2">
-                              <dt className="text-sm text-indigo-600 font-medium">Balance Status</dt>
-                              <dd className="text-sm font-bold text-indigo-900">Settled</dd>
-                            </div>
-                          )}
-
-                          <div className="flex justify-between items-center py-3 border-t border-indigo-200 mt-2">
-                            <dt className="text-base font-semibold text-indigo-900">Total Payment Value</dt>
-                            <dd className="text-base font-bold text-indigo-900">
-                              {order.total_amount ? formatUSD(order.total_amount) : '$0.00'}
-                            </dd>
-                          </div>
-                        </dl>
-                      </div>
-                    </div>
                   </div>
                 </section>
 
@@ -432,8 +402,8 @@ const OrderDetailPage = () => {
                   <div className="px-6 py-6">
                     <div className="space-y-4">
                       <StripePaymentTable
-                        columns={stripePaymentColumns.filter((col: any) => 
-                          col.accessorKey !== "profiles.full_name" && 
+                        columns={stripePaymentColumns.filter((col: any) =>
+                          col.accessorKey !== "profiles.full_name" &&
                           col.accessorKey !== "order.order_number"
                         )}
                         data={stripePayments || []}

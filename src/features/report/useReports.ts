@@ -16,8 +16,6 @@ export interface SalesOrder {
   status: string;
   created_at: string;
   processed_by_agent: string | null;
-  cash_balance_due: number;
-  amount_paid_online: number;
 }
 
 export interface SalesSummary {

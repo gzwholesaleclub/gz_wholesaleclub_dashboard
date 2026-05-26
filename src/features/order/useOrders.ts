@@ -15,10 +15,7 @@ import type {
 /* ------------------------------------------------- */
 type Order = Tables<"orders">;
 type OrderUpdate = TablesUpdate<"orders">;
-export type OrderDetailView = Database["public"]["Views"]["order_details"]["Row"] & {
-  amount_paid_online: number | null;
-  cash_balance_due: number | null;
-};
+export type OrderDetailView = Database["public"]["Views"]["order_details"]["Row"];
 
 export type StripePayment = Tables<"stripe_payments">;
 
@@ -105,18 +102,7 @@ export function useOrder(id?: string | number, options?: object) {
 
       if (error) throw error;
 
-      // 🔄 Also fetch missing fields from orders table
-      const { data: orderData } = await supabase
-        .from("orders")
-        .select("amount_paid_online, cash_balance_due")
-        .eq("id", id)
-        .single();
-
-      return {
-        ...data,
-        amount_paid_online: orderData?.amount_paid_online ?? 0,
-        cash_balance_due: orderData?.cash_balance_due ?? 0,
-      };
+      return data
     },
     enabled: !!id,
     ...options,

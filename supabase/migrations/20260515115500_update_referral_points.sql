@@ -210,3 +210,52 @@ BEGIN
 
     RETURN v_result;
 END;$_$;
+
+-- Function to check if a membership coupon is valid and return a hint
+CREATE OR REPLACE FUNCTION "public"."apply_coupon"("p_coupon_code" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+    v_coupon record;
+    v_user_id uuid := auth.uid();
+BEGIN
+    -- 0. Security Check
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required';
+    END IF;
+
+    -- 1. Fetch coupon details
+    SELECT * INTO v_coupon
+    FROM public.membership_coupon
+    WHERE id = 1;
+
+    -- 2. Validation logic
+    IF v_coupon.promo_code IS DISTINCT FROM p_coupon_code THEN
+        RETURN jsonb_build_object(
+            'is_valid', false,
+            'message', 'Invalid coupon code.'
+        );
+    END IF;
+
+    IF NOT v_coupon.promo_is_active THEN
+        RETURN jsonb_build_object(
+            'is_valid', false,
+            'message', 'This coupon is no longer active.'
+        );
+    END IF;
+
+    IF v_coupon.promo_current_usage >= v_coupon.promo_max_usage THEN
+        RETURN jsonb_build_object(
+            'is_valid', false,
+            'message', 'Coupon usage limit has been reached.'
+        );
+    END IF;
+
+    -- 3. Success
+    RETURN jsonb_build_object(
+        'is_valid', true,
+        'message', 'Coupon is valid!'
+    );
+END;
+$$;

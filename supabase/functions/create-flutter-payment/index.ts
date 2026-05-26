@@ -61,21 +61,91 @@ Deno.serve(async (req) => {
       metadata["order_number"] = order.order_number;
 
     } else if (type === "membership") {
-      if (recordId !== user.id) throw new Error("Unauthorized membership request");
+      // 1. Fetch Profile & current location fee
+      const { data: prof, error: profError } = await supabaseAdmin
+        .from("profiles")
+        .select(`
+          membership_status, 
+          membership_id, 
+          default_pickup_location_id
+        `)
+        .eq("id", user.id)
+        .single();
 
-      const { data: membership, error: memError } = await supabaseAdmin
+      if (profError || !prof) throw new Error("Profile not found");
+      
+      // 🆕 Fetch fee from the global config table instead of the location
+      const { data: config, error: configError } = await supabaseAdmin
+        .from("membership_config")
+        .select("membership_fee")
+        .eq("id", 1)
+        .single();
+
+      if (configError || !config) {
+        throw new Error("Membership fee configuration not found.");
+      }
+      
+      const currentFee = config.membership_fee; // Registration fee from global config
+
+      let membershipRecord;
+
+      // 2. CHECK FOR EXISTING INITIATED RECORD 🔍
+      // This prevents creating duplicate rows if the user retries a payment
+      const { data: existing, error: fetchError } = await supabaseAdmin
         .from("membership_payments")
         .select("id, amount, status")
         .eq("user_id", user.id)
-        .single();
+        .eq("status", "initiated")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
-      if (memError || !membership) throw new Error("Membership record not found");
-      if (membership.status === "success") throw new Error("Membership already active");
+      if (existing) {
+        // We found an existing unpaid bill. Use it!
+        membershipRecord = existing;
+        
+        // Optional: Update the amount in case the location fee changed since last click
+        if (Number(existing.amount) !== Number(currentFee)) {
+          await supabaseAdmin
+            .from("membership_payments")
+            .update({ amount: currentFee })
+            .eq("id", existing.id);
+          membershipRecord.amount = currentFee;
+        }
+      } 
+      // 3. CREATE NEW IF EXPIRED AND NO EXISTING RECORD
+      else if (prof.membership_status === 'expired') {
+        const { data: newRow, error: createError } = await supabaseAdmin
+          .from("membership_payments")
+          .insert({
+            user_id: user.id,
+            amount: currentFee,
+            status: "initiated",
+            is_renewal: true
+          })
+          .select("id, amount")
+          .single();
 
-      // 🔥 NORMALIZE: recordId now becomes the Membership Payment UUID
-      recordId = membership.id; 
-      amount = Number(membership.amount);
-      description = `Membership Activation: ${profile.membership_id}`;
+        if (createError) throw new Error("Failed to create renewal: " + createError.message);
+        membershipRecord = newRow;
+      } 
+      // 4. FAILSAFE FOR PENDING USERS
+      else if (prof.membership_status === 'pending_payment') {
+         // This should have been caught by the 'existing' check above (created by register_customer)
+         // If for some reason it wasn't, we throw an error rather than creating a duplicate
+         throw new Error("Initial registration record missing. Please contact support.");
+      } else {
+        throw new Error("Membership is already active.");
+      }
+
+      // 5. Finalize for Stripe
+      recordId = membershipRecord.id; 
+      amount = Number(membershipRecord.amount);
+      const isRenewal = prof.membership_status !== 'pending_payment';
+      
+      metadata["is_renewal"] = isRenewal.toString();
+      metadata["membership_id"] = prof.membership_id;
+      description = isRenewal ? `Renewal: ${prof.membership_id}` : `Activation: ${prof.membership_id}`;
     }
 
     metadata["reference_id"] = recordId;
