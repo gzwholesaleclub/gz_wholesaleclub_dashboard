@@ -260,7 +260,17 @@ const OrderDetailPage = () => {
                         <div>
                           <dt className="text-sm font-medium text-gray-500">Order Status</dt>
                           <dd className="mt-1">
-                            <Badge className={getPaymentStatusColor(order.payment_status || "")}>{formatPaymentStatus(order.payment_status || "")}</Badge>
+                            <Badge className={getOrderStatusColor(order.status || "")}>
+                              {formatOrderStatus(order.status || "")}
+                            </Badge>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-sm font-medium text-gray-500">Payment Status</dt>
+                          <dd className="mt-1">
+                            <Badge className={getPaymentStatusColor(order.payment_status || "")}>
+                              {formatPaymentStatus(order.payment_status || "")}
+                            </Badge>
                           </dd>
                         </div>
                         {order.status === 'rejected' && order.rejected_reason && (
