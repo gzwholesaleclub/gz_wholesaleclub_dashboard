@@ -1300,6 +1300,7 @@ export type Database = {
             | null
           membership_type: Database["public"]["Enums"]["membership_type"] | null
           nationality: string | null
+          phone: string | null
           postal_code: string | null
           preferred_language:
             | Database["public"]["Enums"]["language_type"]
@@ -1337,6 +1338,7 @@ export type Database = {
             | Database["public"]["Enums"]["membership_type"]
             | null
           nationality?: string | null
+          phone?: string | null
           postal_code?: string | null
           preferred_language?:
             | Database["public"]["Enums"]["language_type"]
@@ -1374,6 +1376,7 @@ export type Database = {
             | Database["public"]["Enums"]["membership_type"]
             | null
           nationality?: string | null
+          phone?: string | null
           postal_code?: string | null
           preferred_language?:
             | Database["public"]["Enums"]["language_type"]
@@ -1818,6 +1821,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      agent_trigger_pickup_notification: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
       agent_update_order_status: {
         Args: {
           p_new_status: Database["public"]["Enums"]["order_status"]
@@ -1838,6 +1845,7 @@ export type Database = {
       assert_not_blocked: { Args: never; Returns: undefined }
       auto_expire_memberships: { Args: never; Returns: undefined }
       cancel_order: { Args: { p_order_id: string }; Returns: undefined }
+      cancel_order_by_customer: { Args: { p_order_id: string }; Returns: Json }
       create_notification: {
         Args: {
           p_event: Database["public"]["Enums"]["notification_event"]
@@ -1873,10 +1881,6 @@ export type Database = {
       get_all_brands: { Args: never; Returns: Json }
       get_all_pickup_locations: { Args: never; Returns: Json }
       get_checkout_details: { Args: never; Returns: Json }
-      get_home_data: {
-        Args: { p_category_id?: string; p_search?: string }
-        Returns: Json
-      }
       get_home_data_v1: {
         Args: {
           p_category_id?: string
@@ -2030,17 +2034,16 @@ export type Database = {
         }
         Returns: Json
       }
-      suggest_alternative_product_old: {
+      suggest_alternative_products: {
         Args: {
-          p_note?: string
+          p_note: string
           p_order_id: string
           p_order_item_id: string
-          p_quantity: number
-          p_suggested_product_id: string
+          p_suggestions: Json
         }
-        Returns: undefined
+        Returns: Json
       }
-      suggest_alternative_products: {
+      suggest_alternative_products_old: {
         Args: {
           p_note?: string
           p_order_id: string
@@ -2098,13 +2101,16 @@ export type Database = {
         | "referral_completed"
         | "alternative_rejected"
         | "order_placed"
+        | "order_ready_for_pickup"
+        | "order_cash_at_pickup"
+        | "order_payment_success"
       order_status:
         | "pending"
         | "confirmed_by_agent"
         | "completed"
         | "cancelled"
         | "rejected"
-        | "initiated"
+        | "ready_to_pickup"
         | "payment_failed"
       payment_method: "points" | "cash_at_pickup" | "card"
       payment_status: "initiated" | "success" | "failed" | "refunded"
@@ -2277,6 +2283,9 @@ export const Constants = {
         "referral_completed",
         "alternative_rejected",
         "order_placed",
+        "order_ready_for_pickup",
+        "order_cash_at_pickup",
+        "order_payment_success",
       ],
       order_status: [
         "pending",
@@ -2284,7 +2293,7 @@ export const Constants = {
         "completed",
         "cancelled",
         "rejected",
-        "initiated",
+        "ready_to_pickup",
         "payment_failed",
       ],
       payment_method: ["points", "cash_at_pickup", "card"],

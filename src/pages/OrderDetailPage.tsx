@@ -99,6 +99,8 @@ const OrderDetailPage = () => {
         return "bg-green-100 text-green-800";
       case "confirmed_by_agent":
         return "bg-blue-100 text-blue-800";
+      case "ready_to_pickup":
+        return "bg-cyan-100 text-cyan-800";
       case "pending":
         return "bg-yellow-100 text-yellow-800";
       case "cancelled":
@@ -127,6 +129,8 @@ const OrderDetailPage = () => {
         return "Pending";
       case "confirmed_by_agent":
         return "Confirmed";
+      case "ready_to_pickup":
+        return "Ready to Pickup";
       case "completed":
         return "Completed";
       case "cancelled":
