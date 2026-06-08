@@ -150,7 +150,10 @@ CREATE TYPE "public"."notification_event" AS ENUM (
     'referral_joined',
     'referral_completed',
     'alternative_rejected',
-    'order_placed'
+    'order_placed',
+    'order_ready_for_pickup',
+    'order_cash_at_pickup',
+    'order_payment_success'
 );
 
 
@@ -163,7 +166,7 @@ CREATE TYPE "public"."order_status" AS ENUM (
     'completed',
     'cancelled',
     'rejected',
-    'initiated',
+    'ready_to_pickup',
     'payment_failed'
 );
 
@@ -346,18 +349,104 @@ $$;
 ALTER FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integer, "p_type" "public"."point_transaction_type", "p_order_id" "uuid", "p_description" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."agent_trigger_pickup_notification"("p_order_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_agent_id uuid := auth.uid();
+  v_agent_location_id uuid;
+  v_customer_id uuid;
+  v_order_number text;
+  v_current_status public.order_status;
+  v_payment_method public.payment_method;
+  v_payment_status public.payment_status;
+BEGIN
+  -- 1. Authentication Check
+  IF v_agent_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required'
+      USING HINT = 'User must be logged in.';
+  END IF;
+
+  -- 2. Block Check
+  PERFORM assert_not_blocked();
+
+  -- 3. Security & Role Verification: Fetch Agent's Pickup Location Bounds
+  SELECT assigned_location_id INTO v_agent_location_id
+  FROM public.profiles 
+  WHERE id = v_agent_id AND role = 'agent';
+
+  IF v_agent_location_id IS NULL THEN
+    RAISE EXCEPTION 'Unauthorized: This operation is restricted strictly to assigned branch fulfillment agents.';
+  END IF;
+
+  -- 4. Verification & Inbound Constraints mapping
+  SELECT user_id, order_number, status, payment_method, payment_status
+  INTO v_customer_id, v_order_number, v_current_status, v_payment_method, v_payment_status
+  FROM public.orders
+  WHERE id = p_order_id AND pickup_location_id = v_agent_location_id
+  FOR UPDATE; -- Lock transaction tracking lane row to protect operational parameters
+
+  IF v_customer_id IS NULL THEN
+    RAISE EXCEPTION 'Access Denied: Inbound invoice mapping not found or order tracking belongs to another location footprint.';
+  END IF;
+
+  -- 5. Status Validation (only if order status is confirmed_by_agent)
+  IF v_current_status IS DISTINCT FROM 'confirmed_by_agent'::public.order_status THEN
+    RAISE EXCEPTION 'Invalid State: Order % is marked as % and cannot be modified. Only confirmed orders can trigger pickup notifications.', v_order_number, v_current_status::text;
+  END IF;
+
+  -- 6. Payment Status Validation (payment status must be success for points and card. If cash_at_pickup, payment_status can be anything)
+  IF v_payment_method IN ('points'::public.payment_method, 'card'::public.payment_method) THEN
+    IF v_payment_status IS DISTINCT FROM 'success'::public.payment_status THEN
+      RAISE EXCEPTION 'Payment Protection: Cannot trigger pickup notification for order %. Payment status must be success for points/card payments (current status: %).', v_order_number, COALESCE(v_payment_status::text, 'NULL');
+    END IF;
+  ELSIF v_payment_method = 'cash_at_pickup'::public.payment_method THEN
+    -- payment_status can be anything
+  ELSE
+    RAISE EXCEPTION 'Payment Protection: Cannot trigger pickup notification. Payment method is not set.';
+  END IF;
+
+  -- 7. Update order status to 'ready_to_pickup'
+  UPDATE public.orders
+  SET
+    status = 'ready_to_pickup'::public.order_status,
+    updated_at = now()
+  WHERE id = p_order_id;
+
+  -- 8. Notify Customer
+  PERFORM public.create_notification(
+    v_customer_id,
+    'order_ready_for_pickup'::public.notification_event,
+    'Good news! Your order #' || v_order_number || ' is fully packed and ready for pickup at your chosen branch location.',
+    p_order_id,
+    NULL
+  );
+
+  -- 9. Return Client JSON Serialization Package payload
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'Fulfillment track completed. Customer notified for immediate pickup pipeline tracking.',
+    'order_id', p_order_id,
+    'order_number', v_order_number,
+    'notified_customer_id', v_customer_id
+  );
+END;$$;
+
+
+ALTER FUNCTION "public"."agent_trigger_pickup_notification"("p_order_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_agent_id uuid := auth.uid();
   v_agent_location uuid;
   v_current_status public.order_status;
   v_customer_id uuid;
-  v_payment_method public.payment_method; -- 🆕 Track transaction method
-  v_payment_status public.payment_status; -- 🆕 Track payment status
-  v_order_number text;                    -- 🆕 Capture order number for response
+  v_payment_method public.payment_method; 
+  v_payment_status public.payment_status; 
+  v_order_number text; 
   r RECORD;
 BEGIN
   /* ----------------------------------------
@@ -410,7 +499,7 @@ BEGIN
   END IF;
 
   /* ----------------------------------------
-     3️⃣ 🆕 Financial Guard Rails (Fulfillment to Completion Gap)
+     3️⃣ Financial Guard Rails (Fulfillment to Completion Gap)
   ---------------------------------------- */
   IF p_new_status = 'completed'::public.order_status THEN
     IF v_current_status <> 'confirmed_by_agent'::public.order_status THEN
@@ -418,11 +507,31 @@ BEGIN
         USING HINT = 'Order must be confirmed before completion';
     END IF;
 
+    -- 🛡️ Data Integrity Check: Ensure payment parameters are not NULL
+    IF v_payment_method IS NULL OR v_payment_status IS NULL THEN
+      RAISE EXCEPTION 'Payment Protection: Missing payment parameters.'
+        USING HINT = 'payment_method and payment_status must not be null to complete an order.';
+    END IF;
+
+    -- 🛡️ Security Check: Points payment must be upfront successful
+    IF v_payment_method = 'points'::public.payment_method 
+       AND (v_payment_status IS DISTINCT FROM 'success'::public.payment_status) THEN
+      RAISE EXCEPTION 'Payment Protection: Cannot complete order. Points transaction has not been debited successfully.'
+        USING HINT = 'Check client point ledger balances.';
+    END IF;
+
     -- 🛡️ Security Check: Prevent card handover if payment capture failed/is missing
     IF v_payment_method = 'card'::public.payment_method 
        AND (v_payment_status IS DISTINCT FROM 'success'::public.payment_status) THEN
       RAISE EXCEPTION 'Payment Protection: Cannot complete order. Card transaction has not been captured successfully yet.'
         USING HINT = 'Please check the Stripe dashboard tracking state for this invoice.';
+    END IF;
+
+    -- 🛡️ Security Check: Cash at pickup must be initiated (or success) since collection happens at handoff
+    IF v_payment_method = 'cash_at_pickup'::public.payment_method 
+       AND (v_payment_status NOT IN ('initiated'::public.payment_status, 'success'::public.payment_status)) THEN
+      RAISE EXCEPTION 'Payment Protection: Cannot complete order. Cash collection lifecycle status must be initiated.'
+        USING HINT = 'Verify cash is being received at the collection counter.';
     END IF;
   END IF;
 
@@ -809,6 +918,83 @@ END;$$;
 ALTER FUNCTION "public"."cancel_order"("p_order_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."cancel_order_by_customer"("p_order_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$DECLARE
+  v_actor_id uuid := auth.uid();
+  v_actor_role user_role;
+  v_order_status order_status;
+  v_order_owner uuid;
+  v_payment_status payment_status;
+BEGIN
+  -- 1. Authentication Check
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required'
+      USING HINT = 'User must be logged in to cancel an order.';
+  END IF;
+
+  -- 2. Block Check
+  PERFORM assert_not_blocked();
+
+  -- 3. Fetch order info
+  SELECT user_id, status, payment_status
+  INTO v_order_owner, v_order_status, v_payment_status
+  FROM public.orders
+  WHERE id = p_order_id;
+
+  IF v_order_owner IS NULL THEN
+    RAISE EXCEPTION 'Order not found'
+      USING HINT = 'The provided order ID does not exist.';
+  END IF;
+
+  -- 4. Owner Check
+  IF v_actor_id IS DISTINCT FROM v_order_owner THEN
+    RAISE EXCEPTION 'Unauthorized: You can only cancel your own orders'
+      USING HINT = 'The authenticated user does not own this order.';
+  END IF;
+
+  -- 5. Fetch and Verify Customer Role
+  SELECT role INTO v_actor_role FROM public.profiles WHERE id = v_actor_id;
+  IF v_actor_role IS DISTINCT FROM 'customer' THEN
+    RAISE EXCEPTION 'Access Denied: Only customers can use this function to cancel orders'
+      USING HINT = 'Only customers can cancel orders through this endpoint.';
+  END IF;
+
+  -- 6. Status and Payment Status Validation
+  IF v_order_status NOT IN ('pending', 'confirmed_by_agent') THEN
+    RAISE EXCEPTION 'Invalid State: Only pending or confirmed orders can be cancelled'
+      USING HINT = 'Current order status is: ' || v_order_status::text;
+  END IF;
+
+  IF v_order_status = 'confirmed_by_agent' THEN
+    IF v_payment_status IS NOT NULL AND v_payment_status IS DISTINCT FROM 'failed' THEN
+      RAISE EXCEPTION 'Invalid State: Confirmed orders with successful or initiated payments cannot be cancelled'
+        USING HINT = 'Current payment status is: ' || COALESCE(v_payment_status::text, 'NULL');
+    END IF;
+  END IF;
+
+  -- 7. Update order status to 'cancelled'
+  UPDATE public.orders
+  SET
+    status = 'cancelled',
+    cancelled_at = now(),
+    cancelled_by = 'customer',
+    updated_at = now()
+  WHERE id = p_order_id;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'Order cancelled',
+    'order_id', p_order_id
+  );
+
+END;$$;
+
+
+ALTER FUNCTION "public"."cancel_order_by_customer"("p_order_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."create_notification"("p_user_id" "uuid", "p_event" "public"."notification_event", "p_message" "text", "p_order_id" "uuid" DEFAULT NULL::"uuid", "p_prepay_plan_id" "uuid" DEFAULT NULL::"uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1127,7 +1313,8 @@ BEGIN
       'customer_id', p.id,
       'full_name', p.full_name,
       'email', p.email,    -- change if you store phone elsewhere
-      'address', p.address
+      'address', p.address,
+      'phone',p.phone
     ),
 
     'pickup_location', jsonb_build_object(
@@ -1598,162 +1785,6 @@ END;$$;
 ALTER FUNCTION "public"."get_checkout_details"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_home_data"("p_category_id" "uuid" DEFAULT NULL::"uuid", "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
-    AS $$DECLARE
-  v_user_id uuid := auth.uid();
-  v_default_location_id uuid;
-  v_kitchen_category_id uuid;
-  v_is_registered boolean; -- 🆕 Variable to hold the status
-  result jsonb;
-BEGIN
-
-  /* ----------------------------------------
-     0️⃣ Resolve Default Location from Profile 
-  ---------------------------------------- */
-  -- Get the saved preference for the authenticated user
-  -- SELECT default_pickup_location_id INTO v_default_location_id
-  -- FROM profiles 
-  -- WHERE id = v_user_id;
-  SELECT 
-    default_pickup_location_id, 
-    is_registered -- 🆕 Fetch the new field
-  INTO 
-    v_default_location_id, 
-    v_is_registered
-  FROM profiles 
-  WHERE id = v_user_id;
-
-  IF v_default_location_id IS NULL THEN
-    RAISE EXCEPTION 'No default location set for user'
-      USING HINT = 'No default location set for user';
-  END IF;
-
-  /* ----------------------------------------
-     1️⃣ Resolve Kitchen Equipment category
-  ---------------------------------------- */
-  SELECT id INTO v_kitchen_category_id
-  FROM categories
-  WHERE name_en = 'Kitchen Equipment' AND is_active = true AND is_deleted = false
-  LIMIT 1;
-
-  /* ----------------------------------------
-     2️⃣ Build response
-  ---------------------------------------- */
-  SELECT jsonb_build_object(
-    -- 🆕 Include the registration status in the response
-    'is_registered', COALESCE(v_is_registered, false),
-
- /* 🆕 Unread Notifications Count (Today Only) */
-    'unread_notifications_count', (
-      SELECT count(*) 
-      FROM notifications 
-      WHERE (user_id = v_user_id OR user_id IS NULL) -- Personal or Global
-        AND is_read = false 
-        AND is_deleted = false
-        AND created_at::date = CURRENT_DATE -- 👈 Strictly Today
-    ),
-
-    /* ---------------- Banners ---------------- */
-    'banners', (
-      SELECT COALESCE(jsonb_agg(
-        jsonb_build_object('id', id,'title_fr', title_fr, 'title', title, 'image', image)
-      ), '[]'::jsonb)
-      FROM banners WHERE is_active = true AND is_deleted = false
-    ),
-
-    /* ---------------- Categories ---------------- */
-    'categories', (
-      SELECT COALESCE(jsonb_agg(
-        jsonb_build_object('id', id, 'name_en', name_en, 'name_fr', name_fr)
-      ), '[]'::jsonb)
-      FROM categories WHERE is_active = true AND is_deleted = false
-    ),
-
-    /* ---------------- Pickup Locations ---------------- */
-    'pickup_locations', (
-      SELECT COALESCE(jsonb_agg(
-        jsonb_build_object(
-          'id', id, 
-          'name', name, 
-          'name_fr', name_fr, -- 🆕 French
-          'address', address,
-          'address_fr', address_fr, -- 🆕 French
-          'is_default', (id = v_default_location_id) -- Based strictly on profile/fallback
-        )
-      ), '[]'::jsonb)
-      FROM pickup_locations
-      WHERE is_active = true AND is_deleted = false
-    ),
-
-    /* ---------------- Kitchen Equipment ---------------- */
-    -- 'kitchen_equipment', (
-    --   SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
-    --   FROM (
-    --     SELECT
-    --       p.id, p.name_en, p.name_fr, p.quantity_label,
-    --       p.price::numeric(10,2), p.image_url,
-    --       COALESCE(pi.stock_quantity, 0) AS stock_quantity,
-    --       po.offer_type, po.offer_value,
-    --       get_product_offer_price(p.id) AS offer_price
-    --     FROM products p
-    --     LEFT JOIN product_inventory pi 
-    --       ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id 
-    --     LEFT JOIN product_offers po
-    --       ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
-    --       AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
-    --     WHERE p.is_active = true AND p.is_deleted = false
-    --       AND p.category_id = v_kitchen_category_id
-    --     LIMIT 8
-    --   ) x
-    -- ),
-
-    /* ---------------- Products ---------------- */
-    'products', (
-      SELECT COALESCE(jsonb_agg(x), '[]'::jsonb)
-      FROM (
-        SELECT
-          p.id, 
-          p.name_en, 
-          p.name_fr, 
-          p.quantity_label, 
-          pi.points_earned,
-          pi.price as price, 
-          p.image_url,
-          pi.stock_mode,
-          CASE 
-            WHEN pi.stock_mode = 'in_stock' THEN true
-            WHEN pi.stock_mode = 'out_stock' THEN false
-            ELSE COALESCE(pi.stock_quantity, 0) > 0 
-          END as is_available,
-          COALESCE(pi.stock_quantity, 0) AS stock_quantity,
-          po.offer_type, 
-          po.offer_value,
-          get_product_offer_price(p.id,v_default_location_id) AS offer_price
-        FROM products p
-        INNER JOIN product_inventory pi 
-          ON pi.product_id = p.id AND pi.pickup_location_id = v_default_location_id 
-        LEFT JOIN product_offers po
-          ON po.product_id = p.id AND po.is_active = true AND po.is_deleted = false
-          AND po.start_date <= now() AND (po.end_date IS NULL OR po.end_date >= now())
-        WHERE p.is_active = true AND p.is_deleted = false
-          AND (p_category_id IS NULL OR p.category_id = p_category_id)
-          AND (p_search IS NULL OR p.name_en ILIKE '%' || p_search || '%')
-      ORDER BY p.created_at DESC
-      LIMIT 8
-      ) x
-    )
-
-  ) INTO result;
-
-  RETURN result;
-END;$$;
-
-
-ALTER FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "public"."get_home_data_v1"("p_location_id" "uuid" DEFAULT NULL::"uuid", "p_category_id" "uuid" DEFAULT NULL::"uuid", "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1821,6 +1852,7 @@ BEGIN
     'banners', (
       SELECT COALESCE(jsonb_agg(
         jsonb_build_object('id', id,'title_fr', title_fr, 'title', title, 'image', image)
+        ORDER BY title ASC
       ), '[]'::jsonb)
       FROM banners WHERE is_active = true AND is_deleted = false
     ),
@@ -1828,6 +1860,7 @@ BEGIN
     'categories', (
       SELECT COALESCE(jsonb_agg(
         jsonb_build_object('id', id, 'name_en', name_en, 'name_fr', name_fr)
+        ORDER BY name_en ASC
       ), '[]'::jsonb)
       FROM categories WHERE is_active = true AND is_deleted = false
     ),
@@ -1840,7 +1873,8 @@ BEGIN
         LEFT JOIN points_sold_by_brand_location ps 
           ON ps.brand_id = b.id AND ps.pickup_location_id = v_target_location_id
         WHERE b.is_active = true AND b.is_deleted = false
-        ORDER BY COALESCE(ps.total_points_sold, 0) DESC, b.created_at DESC
+        -- ORDER BY COALESCE(ps.total_points_sold, 0) DESC, 
+        ORDER BY b.name_en ASC
         LIMIT 5
       ) tb
     ),
@@ -1854,6 +1888,7 @@ BEGIN
           'address_fr', address_fr,
           'is_default', (id = v_target_location_id)
         )
+        ORDER BY name ASC
       ), '[]'::jsonb)
       FROM pickup_locations
       WHERE is_active = true AND is_deleted = false
@@ -1891,7 +1926,7 @@ BEGIN
         WHERE p.is_active = true AND p.is_deleted = false
           AND (p_category_id IS NULL OR p.category_id = p_category_id)
           AND (p_search IS NULL OR p.name_en ILIKE '%' || p_search || '%')
-      ORDER BY p.created_at DESC
+      ORDER BY p.name_en ASC
       LIMIT 8
       ) x
     )
@@ -2567,6 +2602,7 @@ BEGIN
         'quantity_label', p.quantity_label,
         'stock_quantity', COALESCE(pi.stock_quantity, 0)
       )
+      ORDER BY p.name_en ASC
     ),
     '[]'::jsonb
   )
@@ -2627,7 +2663,7 @@ BEGIN
             'name_en', c.name_en,
             'name_fr', c.name_fr
           )
-          ORDER BY c.created_at DESC
+          ORDER BY c.name_en ASC
         ),
         '[]'::jsonb
       )
@@ -2671,7 +2707,7 @@ BEGIN
           AND p.is_deleted = false
           AND (p_category_id IS NULL OR p.category_id = p_category_id)
           AND (p_search IS NULL OR p.name_en ILIKE '%' || p_search || '%')
-        ORDER BY p.created_at DESC
+        ORDER BY p.name_en ASC
       ) x
     )
 
@@ -2959,6 +2995,7 @@ CREATE OR REPLACE FUNCTION "public"."get_user_order_detail"("p_order_id" "uuid")
   v_allowed_payment_methods public.payment_method[];
   v_points_needed integer;
   v_points_ratio numeric := 100.0; -- 100 points = 1 currency unit
+  v_total_points_earned integer;
   result jsonb;
 BEGIN
   /* 1️⃣ Security Check */
@@ -2973,6 +3010,12 @@ BEGIN
   FROM public.profiles 
   WHERE id = v_user_id;
 
+  /* 3️⃣ Calculate Total Points Earned for Active Items 🆕 */
+  SELECT COALESCE(SUM(oi.points_earned_at_purchase * oi.quantity), 0) INTO v_total_points_earned
+  FROM order_items oi
+  WHERE oi.order_id = p_order_id 
+    AND oi.removed_by_agent = false; -- 🛡️ Only sum points for items physically fulfilled
+
   /* 2️⃣ Fetch Order Detail (Ownership Check included in WHERE) */
   SELECT jsonb_build_object(
     'order', jsonb_build_object(
@@ -2982,6 +3025,7 @@ BEGIN
       'payment_method', o.payment_method,
       'payment_status',o.payment_status,
       'subtotal_amount', o.subtotal_amount,
+      'total_points_earned', v_total_points_earned,
       'tax_amount', o.tax_amount,
       'total_amount', o.total_amount,
       'total_points_redeemed', o.total_points_redeemed,
@@ -3002,6 +3046,7 @@ BEGIN
         jsonb_build_object(
           'order_item_id', oi.id,
           'product_id', pr.id,
+          'points_earned',oi.points_earned_at_purchase,
           'product_name_en', pr.name_en,
           'image_url', pr.image_url,
           'quantity', oi.quantity,
@@ -3242,27 +3287,27 @@ ALTER FUNCTION "public"."handle_email_verification_update"() OWNER TO "postgres"
 CREATE OR REPLACE FUNCTION "public"."handle_new_user"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-BEGIN
+    AS $$BEGIN
   INSERT INTO public.profiles (
     id,
     role,
     membership_type,
     membership_status,
-    total_points
+    total_points,
+    phone
   )
   VALUES (
     NEW.id,
     'customer',
     'none',
     'pending_payment',
-    0
+    0,
+    NEW.phone
   )
   ON CONFLICT (id) DO NOTHING;
 
   RETURN NEW;
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."handle_new_user"() OWNER TO "postgres";
@@ -4172,6 +4217,84 @@ $$;
 ALTER FUNCTION "public"."prepay_notifications_trigger"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."process_order_cash_pickup_notification"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    AS $$DECLARE
+  v_agent_id uuid;
+  v_order_msg text;
+BEGIN
+  -- 🛡️ Guard: Only execute if the payment method actively changed to cash_at_pickup
+  IF NEW.payment_method = 'cash_at_pickup'::public.payment_method 
+     AND NEW.payment_status = 'initiated'::public.payment_status
+     AND (OLD.payment_method IS DISTINCT FROM NEW.payment_method OR OLD.payment_status IS DISTINCT FROM NEW.payment_status)
+  THEN
+      v_order_msg := 'Order #' || NEW.order_number || ' is marked for Cash at Pickup. Please collect payment at the counter upon collection.';
+
+      -- Notify all operational agents at this specific pickup branch point
+      FOR v_agent_id IN 
+          SELECT id FROM public.profiles 
+          WHERE role = 'agent' 
+            AND assigned_location_id = NEW.pickup_location_id
+            AND is_deleted = false
+      LOOP
+          PERFORM public.create_notification(
+              v_agent_id,
+              'order_cash_at_pickup'::public.notification_event,
+              v_order_msg,
+              NEW.id,
+              NULL
+          );
+      END LOOP;
+  END IF;
+
+  RETURN NEW;
+END;$$;
+
+
+ALTER FUNCTION "public"."process_order_cash_pickup_notification"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."process_order_payment_success_notification"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    AS $$DECLARE
+  v_agent_id uuid;
+  v_order_msg text;
+BEGIN
+  -- 🛡️ Guard: Trigger strictly when an upfront digital payment strategy successfully captures funds
+  IF NEW.payment_method IN ('card'::public.payment_method, 'points'::public.payment_method)
+     AND NEW.payment_status = 'success'::public.payment_status
+     AND (OLD.payment_status IS DISTINCT FROM NEW.payment_status)
+  THEN
+      IF NEW.payment_method = 'card' THEN
+          v_order_msg := 'Order #' || NEW.order_number || ' has been fully paid via Card. Verification clear for operational fulfillment.';
+      ELSE
+          v_order_msg := 'Order #' || NEW.order_number || ' has been fully paid via Points (' || COALESCE(NEW.total_points_redeemed, 0) || ' pts debited). Verification clear for operational fulfillment.';
+      END IF;
+
+      -- 🎯 CORRECTED: Directs the payment success alert to AGENTS instead of the customer
+      FOR v_agent_id IN 
+          SELECT id FROM public.profiles 
+          WHERE role = 'agent' 
+            AND assigned_location_id = NEW.pickup_location_id
+            AND is_deleted = false
+      LOOP
+          PERFORM public.create_notification(
+              v_agent_id,
+              'order_payment_success'::public.notification_event,
+              v_order_msg,
+              NEW.id,
+              NULL
+          );
+      END LOOP;
+  END IF;
+
+  RETURN NEW;
+END;$$;
+
+
+ALTER FUNCTION "public"."process_order_payment_success_notification"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."process_weekly_prepay_bonus"() RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -4605,8 +4728,7 @@ ALTER FUNCTION "public"."register_customer_v2"("p_first_name" "text", "p_last_na
 CREATE OR REPLACE FUNCTION "public"."resolve_alternative_product"("p_request_id" "uuid", "p_action" "text", "p_chosen_item_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
   v_order_id uuid;
   v_order_item_id uuid;
   v_order_num text;
@@ -4664,7 +4786,7 @@ BEGIN
   ELSE
     -- Customer explicitly rejects all suggested options
     UPDATE public.order_items 
-    SET removed_by_agent = true, removal_reason = 'All agent substitution suggestions rejected by customer'
+    SET removed_by_agent = true, removal_reason = 'rejected by customer'
     WHERE id = v_order_item_id;
 
     v_msg := 'Customer rejected all proposed alternatives for order: ' || v_order_num;
@@ -4904,8 +5026,7 @@ ALTER FUNCTION "public"."set_order_number"() OWNER TO "postgres";
 CREATE OR REPLACE FUNCTION "public"."settle_confirmed_order"("p_order_id" "uuid", "p_target_method" "public"."payment_method") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
-    AS $$
-DECLARE
+    AS $$DECLARE
     v_user_id uuid := auth.uid();
     v_order_status public.order_status;
     v_order_user_id uuid;
@@ -4915,6 +5036,10 @@ DECLARE
     v_points_needed integer;
     v_points_ratio numeric := 100.0; 
     v_settlement_result jsonb;
+    
+    -- 🆕 Added for strict safety state cross-checking
+    v_current_method public.payment_method;
+    v_current_payment_status public.payment_status;
 BEGIN
     /* 1️⃣ Security & Authentication Check */
     IF v_user_id IS NULL THEN
@@ -4924,8 +5049,8 @@ BEGIN
     PERFORM public.assert_not_blocked();
 
     /* 2️⃣ Row Locking & Context Gathering */
-    SELECT user_id, status, total_amount
-    INTO v_order_user_id, v_order_status, v_total_amount
+    SELECT user_id, status, total_amount, payment_method, payment_status
+    INTO v_order_user_id, v_order_status, v_total_amount, v_current_method, v_current_payment_status
     FROM public.orders 
     WHERE id = p_order_id
     FOR UPDATE;
@@ -4938,9 +5063,44 @@ BEGIN
         RAISE EXCEPTION 'Access Denied: Invoices must be settled by the primary account holder';
     END IF;
 
-    /* 3️⃣ State Verification */
+    /* 3️⃣ Strict State Verification */
     IF v_order_status IS DISTINCT FROM 'confirmed_by_agent'::public.order_status THEN
         RAISE EXCEPTION 'Invalid Operation: Settlement can only occur on orders currently confirmed by an agent (Current Status: %)', v_order_status::text;
+    END IF;
+
+    /* ------------------------------------------------------------------
+       🆕 STRATIFIED PAYMENT Lifecycle Guard Rails
+    ------------------------------------------------------------------ */
+    -- Rule 1: Absolute double-payment block for finalized point wallets
+    IF v_current_method = 'points'::public.payment_method AND v_current_payment_status = 'success'::public.payment_status THEN
+        RAISE EXCEPTION 'Payment Protection: This order has already been successfully settled and paid using points.';
+    END IF;
+
+    -- Rule 2: Active card intent processing fallback path
+    IF v_current_method = 'card'::public.payment_method AND v_current_payment_status = 'initiated'::public.payment_status THEN
+        -- If the incoming method matches, pass it through silently without altering state
+        IF p_target_method = 'card'::public.payment_method THEN
+            RETURN jsonb_build_object(
+                'success', true,
+                'order_id', p_order_id,
+                'payment_method', v_current_method,
+                'details', jsonb_build_object(
+                    'paid_immediately', false,
+                    'message', 'Card intent is already active and processing. Preserving transaction structure.'
+                )
+            );
+        ELSE
+            -- If trying to switch away from active processing card layout without failing first, block it
+            RAISE EXCEPTION 'Strategy Locked: An active card transaction is currently processing. You can only change payment methods if the card status is failed.';
+        END IF;
+    END IF;
+
+    -- Rule 3: Deny general method switches away from card if it hasn't hard failed yet
+    IF v_current_method = 'card'::public.payment_method 
+       AND v_current_payment_status IS DISTINCT FROM 'failed'::public.payment_status 
+       AND p_target_method IS DISTINCT FROM 'card'::public.payment_method 
+    THEN
+        RAISE EXCEPTION 'Strategy Locked: Cannot change method. Existing card payment track must be failed before switching strategies.';
     END IF;
 
     /* 4️⃣ Location Compatibility Validation */
@@ -4992,7 +5152,7 @@ BEGIN
         UPDATE public.orders 
         SET 
             payment_method = p_target_method,
-            payment_status = 'success'::public.payment_status, -- ⚡ Paid online via points wallet
+            payment_status = 'success'::public.payment_status, 
             total_points_redeemed = v_points_needed,
             updated_at = now()
         WHERE id = p_order_id;
@@ -5005,12 +5165,10 @@ BEGIN
 
     ELSE
         /* Branch for cash_at_pickup or card layout */
-        -- Setting payment_status to 'initiated' means the intent is logged, 
-        -- but the money hasn't physically changed hands yet.
         UPDATE public.orders 
         SET 
             payment_method = p_target_method,
-            payment_status = 'initiated'::public.payment_status, -- ⏳ Opened ledger bucket, awaiting payment
+            payment_status = 'initiated'::public.payment_status, 
             total_points_redeemed = 0, 
             updated_at = now()
         WHERE id = p_order_id;
@@ -5030,8 +5188,7 @@ BEGIN
         'payment_method', p_target_method,
         'details', v_settlement_result
     );
-END;
-$$;
+END;$$;
 
 
 ALTER FUNCTION "public"."settle_confirmed_order"("p_order_id" "uuid", "p_target_method" "public"."payment_method") OWNER TO "postgres";
@@ -5704,7 +5861,8 @@ CREATE TABLE IF NOT EXISTS "public"."profiles" (
     "postal_code" "text",
     "first_name" "text",
     "last_name" "text",
-    "is_email_verified" boolean DEFAULT false
+    "is_email_verified" boolean DEFAULT false,
+    "phone" "text"
 );
 
 
@@ -6271,11 +6429,23 @@ CREATE OR REPLACE TRIGGER "send-onesignal-notification" AFTER INSERT ON "public"
 
 
 
+CREATE OR REPLACE TRIGGER "send-sms-notification" AFTER INSERT ON "public"."notifications" FOR EACH ROW EXECUTE FUNCTION "supabase_functions"."http_request"('https://zudduouleeuqsoawbzmv.supabase.co/functions/v1/user-updates-sms', 'POST', '{"Content-type":"application/json","Authorization":"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp1ZGR1b3VsZWV1cXNvYXdiem12Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NTk5MDQ4MywiZXhwIjoyMDgxNTY2NDgzfQ.wVMs3QNTQ9OE-A7pxaz4lVm1_NgEANgYrH7Qw-tWYRg"}', '{}', '5000');
+
+
+
 CREATE OR REPLACE TRIGGER "trg_complete_referral_on_first_order" AFTER UPDATE OF "status" ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."handle_referral_completion_on_order"();
 
 
 
 CREATE OR REPLACE TRIGGER "trg_offer_notifications" AFTER INSERT ON "public"."product_offers" FOR EACH ROW EXECUTE FUNCTION "public"."offer_notification_trigger"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_order_cash_pickup" AFTER UPDATE OF "payment_method", "payment_status" ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."process_order_cash_pickup_notification"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_order_payment_success" AFTER UPDATE OF "payment_status" ON "public"."orders" FOR EACH ROW EXECUTE FUNCTION "public"."process_order_payment_success_notification"();
 
 
 
@@ -7136,6 +7306,12 @@ GRANT ALL ON FUNCTION "public"."add_points"("p_user_id" "uuid", "p_amount" integ
 
 
 
+GRANT ALL ON FUNCTION "public"."agent_trigger_pickup_notification"("p_order_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."agent_trigger_pickup_notification"("p_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."agent_trigger_pickup_notification"("p_order_id" "uuid") TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "anon";
 GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."agent_update_order_status"("p_order_id" "uuid", "p_new_status" "public"."order_status", "p_reason" "text") TO "service_role";
@@ -7167,6 +7343,13 @@ GRANT ALL ON FUNCTION "public"."auto_expire_memberships"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."cancel_order"("p_order_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."cancel_order_by_customer"("p_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."cancel_order_by_customer"("p_order_id" "uuid") TO "anon";
+GRANT ALL ON FUNCTION "public"."cancel_order_by_customer"("p_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."cancel_order_by_customer"("p_order_id" "uuid") TO "service_role";
 
 
 
@@ -7228,12 +7411,6 @@ GRANT ALL ON FUNCTION "public"."get_all_pickup_locations"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."get_checkout_details"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_checkout_details"() TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_home_data"("p_category_id" "uuid", "p_search" "text") TO "service_role";
 
 
 
@@ -7413,6 +7590,18 @@ GRANT ALL ON FUNCTION "public"."place_order_old"("p_payment_method" "public"."pa
 
 REVOKE ALL ON FUNCTION "public"."prepay_notifications_trigger"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."prepay_notifications_trigger"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."process_order_cash_pickup_notification"() TO "anon";
+GRANT ALL ON FUNCTION "public"."process_order_cash_pickup_notification"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."process_order_cash_pickup_notification"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."process_order_payment_success_notification"() TO "anon";
+GRANT ALL ON FUNCTION "public"."process_order_payment_success_notification"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."process_order_payment_success_notification"() TO "service_role";
 
 
 
