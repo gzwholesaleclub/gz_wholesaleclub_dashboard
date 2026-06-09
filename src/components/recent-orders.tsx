@@ -45,6 +45,10 @@ export function RecentOrders({ data, loading }: RecentOrdersProps) {
     switch (status) {
       case "completed":
         return <Badge className="bg-green-100 text-green-800 hover:bg-green-200">Completed</Badge>;
+      case "confirmed_by_agent":
+        return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-200">Confirmed</Badge>;
+      case "ready_to_pickup":
+        return <Badge className="bg-cyan-100 text-cyan-800 hover:bg-cyan-200">Ready to Pickup</Badge>;
       case "pending":
         return <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-200">Pending</Badge>;
       case "cancelled":
