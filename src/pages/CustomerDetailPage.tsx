@@ -265,6 +265,7 @@ const CustomerDetailPage = () => {
                           {customer.email || "N/A"}
                         </dd>
                       </div>
+                      
                       <div>
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Phone
