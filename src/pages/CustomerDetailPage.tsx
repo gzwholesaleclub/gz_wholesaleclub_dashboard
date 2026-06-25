@@ -267,6 +267,14 @@ const CustomerDetailPage = () => {
                       </div>
                       <div>
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Phone
+                        </dt>
+                        <dd className="mt-1 text-sm font-bold text-gray-900">
+                          {customer.phone || "N/A"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
                           Membership ID
                         </dt>
                         <dd className="mt-1 text-sm font-bold text-gray-900">
@@ -394,7 +402,7 @@ const CustomerDetailPage = () => {
                       </div>
                       <div>
                         <dt className="text-sm font-medium text-gray-500 flex items-center">
-                          Nationality
+                          Country
                         </dt>
                         <dd className="mt-1 text-sm text-gray-900">
                           {customer.nationality || "N/A"}
