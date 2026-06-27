@@ -25,19 +25,42 @@ Deno.serve(async (req) => {
       global: { headers: { Authorization: authHeader } },
     });
     const { data: { user }, error: authError } = await supabaseClient.auth.getUser();
-    if (authError || !user) throw new Error("Unauthorized");
+    // Standardized Error Response for Authentication
+    if (authError || !user) {
+      return new Response(JSON.stringify({
+        status: "error",
+        details: "Unauthorized access token",
+        reasonPhrase: "Unauthorized"
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 401 });
+    }
 
     // 2. Parse Request (Using 'let' for ID normalization)
     let { type, recordId } = await req.json();
-    if (!type || !recordId) throw new Error("Type and recordId are required");
+
+    // Standardized Error Response for Missing Payload Parameters
+    if (!type || !recordId) {
+      return new Response(JSON.stringify({
+        status: "error",
+        details: "Type and recordId are required parameters",
+        reasonPhrase: "Type and recordId are required"
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 });
+    }
     const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
-    // 3. Fetch Profile
-    const { data: profile } = await supabaseAdmin
+// 3. Fetch Profile
+    const { data: profile, error: profileFetchErr } = await supabaseAdmin
       .from("profiles")
       .select("full_name, email, stripe_customer_id, membership_id")
       .eq("id", user.id)
       .single();
+
+    if (profileFetchErr || !profile) {
+      return new Response(JSON.stringify({
+        status: "error",
+        details: `Profile lookup failed: ${profileFetchErr?.message || "Not Found"}`,
+        reasonPhrase: "Profile not found"
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 404 });
+    }
 
     let amount = 0;
     let description = "";
@@ -47,14 +70,39 @@ Deno.serve(async (req) => {
     if (type === "order") {
       const { data: order, error: orderError } = await supabaseAdmin
         .from("orders")
-        .select("total_amount, order_number, online_payment_status, payment_method")
+        .select("total_amount, order_number, payment_method,status")
         .eq("id", recordId)
         .eq("user_id", user.id)
         .single();
 
-      if (orderError || !order) throw new Error("Order not found or unauthorized");
-      if (order.payment_method !== "card") throw new Error("Invalid payment method");
-      if (order.online_payment_status === "success") throw new Error("Already paid");
+      if (orderError || !order) {
+        return new Response(JSON.stringify({
+          status: "error",
+          details: "The requested order could not be found or you are unauthorized.",
+          reasonPhrase: "Order not found or unauthorized"
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 404 });
+      }
+
+      if (order.payment_method !== "card") {
+        return new Response(JSON.stringify({
+          status: "error",
+          details: `Expected payment method 'card', found '${order.payment_method}'`,
+          reasonPhrase: "Invalid payment method"
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 });
+      }
+
+      // 🔒 STRG LOCKDOWN: Block checkout unless the order is explicitly confirmed_by_agent
+      if (order.status !== "confirmed_by_agent") {
+        let msg = `Order cannot be checked out while in '${order.status}' state.`;
+        if (order.status === "pending") msg = "This order is still waiting for store agent confirmation.";
+        if (order.status === "paid") msg = "This order has already been paid.";
+
+        return new Response(JSON.stringify({
+          status: "error",
+          details: `Payment initialization blocked: ${msg}`,
+          reasonPhrase: "Payment strategy locked by store rules"
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 });
+      }
 
       amount = Number(order.total_amount);
       description = `Order #${order.order_number}`;
@@ -72,8 +120,14 @@ Deno.serve(async (req) => {
         .eq("id", user.id)
         .single();
 
-      if (profError || !prof) throw new Error("Profile not found");
-      
+      if (profError || !prof) {
+        return new Response(JSON.stringify({
+          status: "error",
+          details: "Could not retrieve membership rules from profile metadata.",
+          reasonPhrase: "Profile details not found"
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 404 });
+      }
+
       // 🆕 Fetch fee from the global config table instead of the location
       const { data: config, error: configError } = await supabaseAdmin
         .from("membership_config")
@@ -82,9 +136,13 @@ Deno.serve(async (req) => {
         .single();
 
       if (configError || !config) {
-        throw new Error("Membership fee configuration not found.");
+        return new Response(JSON.stringify({
+          status: "error",
+          details: "Membership billing constants table could not be fetched.",
+          reasonPhrase: "Membership fee configuration not found."
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 500 });
       }
-      
+
       const currentFee = config.membership_fee; // Registration fee from global config
 
       let membershipRecord;
@@ -100,19 +158,37 @@ Deno.serve(async (req) => {
         .limit(1)
         .maybeSingle();
 
+      if (fetchError) {
+        return new Response(JSON.stringify({
+          status: "error",
+          details: fetchError.message,
+          reasonPhrase: "Failed to check existing memberships"
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 500 });
+      }
+
       if (existing) {
         // We found an existing unpaid bill. Use it!
         membershipRecord = existing;
-        
+
         // Optional: Update the amount in case the location fee changed since last click
         if (Number(existing.amount) !== Number(currentFee)) {
-          await supabaseAdmin
+          const { error: updateAmtErr } = await supabaseAdmin
             .from("membership_payments")
             .update({ amount: currentFee })
             .eq("id", existing.id);
+          
+          if (updateAmtErr) {
+            return new Response(JSON.stringify({
+              status: "error",
+              details: "Failed to adjust outdated membership bills inside database.",
+              reasonPhrase: "Failed to adjust membership fee records"
+            }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 500 });
+          }
+
+          
           membershipRecord.amount = currentFee;
         }
-      } 
+      }
       // 3. CREATE NEW IF EXPIRED AND NO EXISTING RECORD
       else if (prof.membership_status === 'expired') {
         const { data: newRow, error: createError } = await supabaseAdmin
@@ -126,26 +202,46 @@ Deno.serve(async (req) => {
           .select("id, amount")
           .single();
 
-        if (createError) throw new Error("Failed to create renewal: " + createError.message);
+        if (createError) {
+          return new Response(JSON.stringify({
+            status: "error",
+            details: createError.message,
+            reasonPhrase: "Failed to create renewal record"
+          }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 500 });
+        }
+
         membershipRecord = newRow;
-      } 
-      // 4. FAILSAFE FOR PENDING USERS
+      }
+      
+      // FAILSAFE FOR PENDING USERS
       else if (prof.membership_status === 'pending_payment') {
-         // This should have been caught by the 'existing' check above (created by register_customer)
-         // If for some reason it wasn't, we throw an error rather than creating a duplicate
-         throw new Error("Initial registration record missing. Please contact support.");
+        return new Response(JSON.stringify({
+          status: "error",
+          details: "Initial customer registration ledger tracking record is missing. Please contact system support.",
+          reasonPhrase: "Initial registration record missing"
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 });
       } else {
-        throw new Error("Membership is already active.");
+        return new Response(JSON.stringify({
+          status: "error",
+          details: "The current profile indicates membership credentials are valid and active.",
+          reasonPhrase: "Membership is already active."
+        }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 });
       }
 
       // 5. Finalize for Stripe
-      recordId = membershipRecord.id; 
+      recordId = membershipRecord.id;
       amount = Number(membershipRecord.amount);
       const isRenewal = prof.membership_status !== 'pending_payment';
-      
+
       metadata["is_renewal"] = isRenewal.toString();
       metadata["membership_id"] = prof.membership_id;
       description = isRenewal ? `Renewal: ${prof.membership_id}` : `Activation: ${prof.membership_id}`;
+    }else {
+      return new Response(JSON.stringify({
+        status: "error",
+        details: `The type category parameter '${type}' is invalid.`,
+        reasonPhrase: "Unsupported payment type category"
+      }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 });
     }
 
     metadata["reference_id"] = recordId;
@@ -167,20 +263,25 @@ Deno.serve(async (req) => {
     if (existingLedger) {
       try {
         const intent = await stripe.paymentIntents.retrieve(existingLedger.stripe_payment_intent_id);
-        
+
         // CASE A: Intent is still payable -> REUSE & REPAIR ♻️
         if (['requires_payment_method', 'requires_confirmation'].includes(intent.status)) {
           paymentIntent = intent;
           ledgerId = existingLedger.id;
-          
+
           const targetTable = type === "order" ? "orders" : "membership_payments";
           await supabaseAdmin.from(targetTable).update({ payment_id: ledgerId }).eq("id", recordId);
-        } 
+        }
         // CASE B: Intent is in-flight or done -> STOP ✋
         else if (['succeeded', 'processing', 'requires_action'].includes(intent.status)) {
           await supabaseAdmin.from("stripe_payments").update({ status: intent.status }).eq("id", existingLedger.id);
-          throw new Error("Payment is already completed or processing.");
-        } 
+          
+          return new Response(JSON.stringify({
+            status: "error",
+            details: "Stripe networks indicate this balance is currently being processed or has resolved already.",
+            reasonPhrase: "Payment is already completed or processing."
+          }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 409 });
+        }
         // CASE C: Intent is dead (canceled/expired) -> CLEANUP 🧹
         else {
           await supabaseAdmin.from("stripe_payments").update({ status: intent.status }).eq("id", existingLedger.id);
@@ -215,7 +316,7 @@ Deno.serve(async (req) => {
         automatic_payment_methods: { enabled: true },
       }, {
         // 🛡️ We add a timestamp to the key for retries after a 'canceled' intent
-        idempotencyKey: `${type}_${recordId}_${Date.now()}` 
+        idempotencyKey: `${type}_${recordId}_${Date.now()}`
       });
 
       // --- STEP 7: SAVE NEW LEDGER & LINK ---
@@ -257,9 +358,12 @@ Deno.serve(async (req) => {
 
   } catch (err) {
     console.error(err);
-    return new Response(JSON.stringify({ error: err.message }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-      status: 400,
-    });
+        // 8. Return to Flutter
+    //  throw new Error("error occured aswin");
+    return new Response(JSON.stringify({
+      status:"error",
+      details: err.message,
+      reasonPhrase:err.message
+    }), { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 });
   }
 });
