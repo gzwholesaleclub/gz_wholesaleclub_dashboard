@@ -135,6 +135,16 @@ Deno.serve(async (req) => {
             p_order_id: referenceId 
           });
           if (restoreError) console.error("❌ Restore RPC Failed:", restoreError.message);
+        } else if (paymentType === "membership" && referenceId) {
+          const { error: membershipUpdateError } = await supabaseAdmin
+            .from("membership_payments")
+            .update({
+              status: "failed",
+              updated_at: new Date().toISOString()
+            })
+            .eq("id", referenceId);
+
+          if (membershipUpdateError) throw membershipUpdateError;
         }
 
         break;
@@ -166,6 +176,16 @@ Deno.serve(async (req) => {
             p_order_id: referenceId 
           });
           if (restoreError) console.error("❌ Restore RPC Failed:", restoreError.message);
+        } else if (paymentType === "membership" && referenceId) {
+          const { error: membershipUpdateError } = await supabaseAdmin
+            .from("membership_payments")
+            .update({
+              status: "failed",
+              updated_at: new Date().toISOString()
+            })
+            .eq("id", referenceId);
+
+          if (membershipUpdateError) throw membershipUpdateError;
         }
         
         break;

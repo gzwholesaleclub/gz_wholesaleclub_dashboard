@@ -34,7 +34,8 @@ export function useCustomers() {
         .from("profiles")
         .select("*", { count: "exact" })
         .eq("role", "customer")
-        .eq("is_deleted", false);
+        .eq("is_deleted", false)
+        .order("created_at", { ascending: false });
 
       // 🔍 Search
       if (search) {
