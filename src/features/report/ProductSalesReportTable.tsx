@@ -126,7 +126,7 @@ export function ProductSalesReportTable() {
       doc.text(`Total Revenue: $${(exportSummary.total_revenue || 0).toFixed(2)}`, 140, 35);
 
       const tableData = exportData.map((row: any) => [
-        row.product_name,
+        row.quantity_label && row.quantity_label !== "-" ? `${row.product_name}\n(${row.quantity_label})` : row.product_name,
         row.category_name,
         row.brand_name || "-",
         row.units_sold,
@@ -176,7 +176,7 @@ export function ProductSalesReportTable() {
       }
 
       const excelData = exportData.map((row: any) => ({
-        "Product Name": row.product_name,
+        "Product Name": row.quantity_label && row.quantity_label !== "-" ? `${row.product_name}\n(${row.quantity_label})` : row.product_name,
         "Category": row.category_name,
         "Brand": row.brand_name || "-",
         "Sold": row.units_sold,
