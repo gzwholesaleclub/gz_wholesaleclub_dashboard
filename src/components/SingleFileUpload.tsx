@@ -32,6 +32,28 @@ export default function SingleFileUpload({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (accept) {
+      const acceptedTypes = accept.split(',').map((t) => t.trim().toLowerCase());
+      const fileType = file.type.toLowerCase();
+      const fileName = file.name.toLowerCase();
+
+      const isValid = acceptedTypes.some((type) => {
+        if (type.endsWith('/*')) {
+          return fileType.startsWith(type.replace('/*', '/'));
+        }
+        if (type.startsWith('.')) {
+          return fileName.endsWith(type);
+        }
+        return fileType === type;
+      });
+
+      if (!isValid) {
+        alert(`Invalid file type. Accepted types: ${accept}`);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+    }
+
     setUploading(true);
 
     try {
@@ -86,11 +108,10 @@ export default function SingleFileUpload({
           type="button"
           onClick={triggerInput}
           disabled={uploading}
-          className={`w-full flex items-center justify-center gap-2 rounded-md border border-dashed border-gray-300 px-3 py-2 text-xs font-medium text-gray-600 bg-white shadow-sm transition ${
-            uploading
+          className={`w-full flex items-center justify-center gap-2 rounded-md border border-dashed border-gray-300 px-3 py-2 text-xs font-medium text-gray-600 bg-white shadow-sm transition ${uploading
               ? "opacity-60 cursor-not-allowed"
               : "hover:border-blue-500 hover:bg-blue-50"
-          }`}
+            }`}
         >
           <Upload className="w-4 h-4 text-gray-400" />
           <span>{uploading ? "Uploading..." : "Choose file"}</span>
