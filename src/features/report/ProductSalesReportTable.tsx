@@ -9,6 +9,7 @@ import { Download, Calendar, Loader2 } from "lucide-react";
 import { useProductSalesReport } from "./useReports";
 import { useAllCategories } from "@/features/category/useCategories";
 import { useAllBrands } from "@/features/brand/useBrands";
+import { useAllPickupLocations } from "@/features/pickup_location/usePickupLocations";
 import { supabase } from "@/lib/supabase";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -21,6 +22,7 @@ export function ProductSalesReportTable() {
   const [activePreset, setActivePreset] = useState("custom");
   const [categoryId, setCategoryId] = useState<string | undefined>();
   const [brandId, setBrandId] = useState<string | undefined>();
+  const [locationId, setLocationId] = useState<string | undefined>();
   const [page, setPage] = useState(1);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
@@ -28,12 +30,14 @@ export function ProductSalesReportTable() {
 
   const { data: categories = [] } = useAllCategories();
   const { data: brands = [] } = useAllBrands();
+  const { data: locations = [] } = useAllPickupLocations();
 
   const { data: reportData, isLoading } = useProductSalesReport({
     date_from: startDate,
     date_to: endDate,
     category_id: categoryId,
     brand_id: brandId,
+    location_id: locationId,
     page,
     page_size: pageSize
   });
@@ -92,6 +96,7 @@ export function ProductSalesReportTable() {
         p_date_to: endDate || null,
         p_category_id: categoryId === "all" ? null : categoryId || null,
         p_brand_id: brandId === "all" ? null : brandId || null,
+        p_location_id: locationId || null,
         p_page: 1,
         p_page_size: 999999,
       });
@@ -118,6 +123,7 @@ export function ProductSalesReportTable() {
       doc.text(`Period: ${startDate} to ${endDate}`, 14, 25);
       if (categoryId && categoryId !== "all") doc.text(`Category: ${categories.find((c: any) => c.id === categoryId)?.name_en || 'All'}`, 14, 30);
       if (brandId && brandId !== "all") doc.text(`Brand: ${brands.find((b: any) => b.id === brandId)?.name_en || 'All'}`, 14, 35);
+      if (locationId) doc.text(`Location: ${locations.find((l: any) => l.id === locationId)?.name || 'All'}`, 14, 40);
 
       // Totals summary
       doc.setTextColor(0);
@@ -136,7 +142,7 @@ export function ProductSalesReportTable() {
       ]);
 
       autoTable(doc, {
-        startY: 45,
+        startY: locationId ? 50 : 45,
         head: [['Product Name', 'Category', 'Brand', 'Sold', 'Tax Col.', 'Revenue', 'Points']],
         body: tableData,
         theme: 'grid',
@@ -162,6 +168,7 @@ export function ProductSalesReportTable() {
         p_date_to: endDate || null,
         p_category_id: categoryId === "all" ? null : categoryId || null,
         p_brand_id: brandId === "all" ? null : brandId || null,
+        p_location_id: locationId || null,
         p_page: 1,
         p_page_size: 999999,
       });
@@ -256,6 +263,21 @@ export function ProductSalesReportTable() {
               <SelectItem value="all">All brands</SelectItem>
               {brands.map((brand) => (
                 <SelectItem key={brand.id} value={brand.id}>{brand.name_en}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest px-1">Location</span>
+          <Select value={locationId || "all"} onValueChange={(v) => { setLocationId(v === "all" ? undefined : v); setPage(1); }}>
+            <SelectTrigger className="w-[180px] h-10 rounded-xl border-gray-200">
+              <SelectValue placeholder="All locations" />
+            </SelectTrigger>
+            <SelectContent className="rounded-xl border-gray-100 shadow-xl">
+              <SelectItem value="all">All locations</SelectItem>
+              {locations.map((loc) => (
+                <SelectItem key={loc.id} value={loc.id}>{loc.name}</SelectItem>
               ))}
             </SelectContent>
           </Select>
