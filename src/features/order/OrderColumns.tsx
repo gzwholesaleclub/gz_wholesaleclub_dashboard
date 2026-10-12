@@ -1,7 +1,10 @@
 // features/order/OrderColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Eye } from "lucide-react";
+import { Eye, Receipt, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { fetchOrderForReceipt, generateOrderReceipt } from "@/utils/orderReceipt";
 import type { Tables } from "../../types/supabase";
 import { formatDateLong } from "@/utils/date";
 import { Link } from "react-router";
@@ -24,6 +27,18 @@ interface OrderActionsProps {
 }
 
 function OrderActions({ order }: OrderActionsProps) {
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  const handleReceipt = async () => {
+    try {
+      setIsGenerating(true);
+      generateOrderReceipt(await fetchOrderForReceipt(order.id));
+    } catch (err: any) {
+      toast.error(`Failed to generate receipt: ${err.message}`);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
 
   return (
     <>
@@ -37,7 +52,15 @@ function OrderActions({ order }: OrderActionsProps) {
             <Eye className="h-4 w-4" />
           </Link>
         </Button>
-        
+        <Button
+          variant="ghost"
+          size="sm"
+          title="Download receipt"
+          onClick={handleReceipt}
+          disabled={isGenerating}
+        >
+          {isGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Receipt className="h-4 w-4" />}
+        </Button>
       </div>
     </>
   );

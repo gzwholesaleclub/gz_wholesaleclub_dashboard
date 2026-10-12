@@ -9,7 +9,9 @@ import {
   ArrowLeft,
   ShoppingCart,
   CreditCard,
+  Receipt,
 } from "lucide-react";
+import { generateOrderReceipt } from "@/utils/orderReceipt";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateLong } from "@/utils/date";
 import { formatUSD } from "@/utils/currency";
@@ -197,6 +199,10 @@ const OrderDetailPage = () => {
                     <ArrowLeft className="h-4 w-4 mr-2" />
                     Back to Orders
                   </Link>
+                </Button>
+                <Button variant="outline" onClick={() => generateOrderReceipt(order)}>
+                  <Receipt className="h-4 w-4 mr-2" />
+                  Download Receipt
                 </Button>
                 {/* {canCancelOrder && (
                   <Button
