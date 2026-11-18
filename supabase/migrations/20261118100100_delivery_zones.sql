@@ -2,6 +2,7 @@
 
 CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;
 
+
 /* ---------- pickup_locations: fulfilment options ---------- */
 ALTER TABLE "public"."pickup_locations"
   ADD COLUMN IF NOT EXISTS "pickup_enabled" boolean NOT NULL DEFAULT true,
