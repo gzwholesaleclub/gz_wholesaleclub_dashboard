@@ -665,8 +665,60 @@ export type Database = {
           },
         ]
       }
+      delivery_zones: {
+        Row: {
+          created_at: string | null
+          delivery_fee: number
+          est_minutes_max: number | null
+          est_minutes_min: number | null
+          free_delivery_above: number | null
+          id: string
+          is_active: boolean
+          is_deleted: boolean
+          min_order_amount: number
+          name: string
+          name_fr: string | null
+          pickup_location_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          delivery_fee?: number
+          est_minutes_max?: number | null
+          est_minutes_min?: number | null
+          free_delivery_above?: number | null
+          id?: string
+          is_active?: boolean
+          is_deleted?: boolean
+          min_order_amount?: number
+          name: string
+          name_fr?: string | null
+          pickup_location_id: string
+        }
+        Update: {
+          created_at?: string | null
+          delivery_fee?: number
+          est_minutes_max?: number | null
+          est_minutes_min?: number | null
+          free_delivery_above?: number | null
+          id?: string
+          is_active?: boolean
+          is_deleted?: boolean
+          min_order_amount?: number
+          name?: string
+          name_fr?: string | null
+          pickup_location_id?: string
+        }
+        Relationships: []
+      }
       orders: {
         Row: {
+          delivery_address: string | null
+          delivery_fee: number
+          delivery_lat: number | null
+          delivery_lng: number | null
+          delivery_notes: string | null
+          delivery_zone_id: string | null
+          fulfillment_type: Database["public"]["Enums"]["fulfillment_type"]
           cancelled_at: string | null
           cancelled_by: Database["public"]["Enums"]["user_role"] | null
           created_at: string | null
@@ -687,6 +739,13 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          delivery_address?: string | null
+          delivery_fee?: number
+          delivery_lat?: number | null
+          delivery_lng?: number | null
+          delivery_notes?: string | null
+          delivery_zone_id?: string | null
+          fulfillment_type?: Database["public"]["Enums"]["fulfillment_type"]
           cancelled_at?: string | null
           cancelled_by?: Database["public"]["Enums"]["user_role"] | null
           created_at?: string | null
@@ -707,6 +766,13 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          delivery_address?: string | null
+          delivery_fee?: number
+          delivery_lat?: number | null
+          delivery_lng?: number | null
+          delivery_notes?: string | null
+          delivery_zone_id?: string | null
+          fulfillment_type?: Database["public"]["Enums"]["fulfillment_type"]
           cancelled_at?: string | null
           cancelled_by?: Database["public"]["Enums"]["user_role"] | null
           created_at?: string | null
@@ -820,12 +886,16 @@ export type Database = {
           allowed_payment_methods:
             | Database["public"]["Enums"]["payment_method"][]
             | null
+          center_lat: number | null
+          center_lng: number | null
           created_at: string | null
+          delivery_enabled: boolean
           id: string
           is_active: boolean
           is_deleted: boolean | null
           name: string
           name_fr: string | null
+          pickup_enabled: boolean
         }
         Insert: {
           address: string
@@ -833,12 +903,16 @@ export type Database = {
           allowed_payment_methods?:
             | Database["public"]["Enums"]["payment_method"][]
             | null
+          center_lat?: number | null
+          center_lng?: number | null
           created_at?: string | null
+          delivery_enabled?: boolean
           id?: string
           is_active?: boolean
           is_deleted?: boolean | null
           name: string
           name_fr?: string | null
+          pickup_enabled?: boolean
         }
         Update: {
           address?: string
@@ -846,12 +920,16 @@ export type Database = {
           allowed_payment_methods?:
             | Database["public"]["Enums"]["payment_method"][]
             | null
+          center_lat?: number | null
+          center_lng?: number | null
           created_at?: string | null
+          delivery_enabled?: boolean
           id?: string
           is_active?: boolean
           is_deleted?: boolean | null
           name?: string
           name_fr?: string | null
+          pickup_enabled?: boolean
         }
         Relationships: []
       }
@@ -1749,6 +1827,13 @@ export type Database = {
           customer_email: string | null
           customer_id: string | null
           customer_name: string | null
+          delivery_address: string | null
+          delivery_fee: number | null
+          delivery_lat: number | null
+          delivery_lng: number | null
+          delivery_notes: string | null
+          delivery_zone_name: string | null
+          fulfillment_type: Database["public"]["Enums"]["fulfillment_type"] | null
           items: Json | null
           order_id: string | null
           order_number: string | null
@@ -1879,6 +1964,29 @@ export type Database = {
         Returns: Json
       }
       get_all_brands: { Args: never; Returns: Json }
+      get_delivery_zones: { Args: { p_location_id: string }; Returns: Json }
+      get_delivery_options: {
+        Args: { p_lat: number; p_lng: number }
+        Returns: Json
+      }
+      upsert_delivery_zone: {
+        Args: {
+          p_delivery_fee: number
+          p_est_minutes_max: number | null
+          p_est_minutes_min: number | null
+          p_free_delivery_above: number | null
+          p_geojson: Json
+          p_id: string | null
+          p_is_active?: boolean
+          p_location_id: string
+          p_min_order_amount: number
+          p_name: string
+          p_name_fr: string | null
+        }
+        Returns: string
+      }
+      delete_delivery_zone: { Args: { p_id: string }; Returns: undefined }
+      agent_mark_out_for_delivery: { Args: { p_order_id: string }; Returns: Json }
       get_all_pickup_locations: { Args: never; Returns: Json }
       get_checkout_details: { Args: never; Returns: Json }
       get_home_data_v1: {
@@ -1978,7 +2086,16 @@ export type Database = {
         Args: { p_order_id: string }
         Returns: Json
       }
-      place_order: { Args: never; Returns: Json }
+      place_order: {
+        Args: {
+          p_address?: string
+          p_fulfillment_type?: Database["public"]["Enums"]["fulfillment_type"]
+          p_lat?: number
+          p_lng?: number
+          p_notes?: string
+        }
+        Returns: Json
+      }
       place_order_old: {
         Args: {
           p_payment_method: Database["public"]["Enums"]["payment_method"]
@@ -2104,6 +2221,7 @@ export type Database = {
         | "order_ready_for_pickup"
         | "order_cash_at_pickup"
         | "order_payment_success"
+        | "order_out_for_delivery"
       order_status:
         | "pending"
         | "confirmed_by_agent"
@@ -2112,6 +2230,8 @@ export type Database = {
         | "rejected"
         | "ready_to_pickup"
         | "payment_failed"
+        | "out_for_delivery"
+      fulfillment_type: "pickup" | "delivery"
       payment_method: "points" | "cash_at_pickup" | "card"
       payment_status: "initiated" | "success" | "failed" | "refunded"
       point_transaction_type:
@@ -2286,6 +2406,7 @@ export const Constants = {
         "order_ready_for_pickup",
         "order_cash_at_pickup",
         "order_payment_success",
+        "order_out_for_delivery",
       ],
       order_status: [
         "pending",
@@ -2295,7 +2416,9 @@ export const Constants = {
         "rejected",
         "ready_to_pickup",
         "payment_failed",
+        "out_for_delivery",
       ],
+      fulfillment_type: ["pickup", "delivery"],
       payment_method: ["points", "cash_at_pickup", "card"],
       payment_status: ["initiated", "success", "failed", "refunded"],
       point_transaction_type: [

@@ -60,6 +60,7 @@ serve(async (req) => {
       'order_cancelled':        '❌ Order Cancelled',
       'order_rejected':         '🚫 Order Rejected',
       'order_ready_for_pickup': '🛍️ Ready for Pickup', 
+      'order_out_for_delivery': '🚚 Out for Delivery',
       'order_payment_success':  '💳 Payment Successful', 
       'order_cash_at_pickup':   '💵 Collect Cash at Counter',
       'alternative_suggested':  '🔄 Product Suggestion',
@@ -95,7 +96,8 @@ serve(async (req) => {
       'order_confirmed':     orderAlert,
       'alternative_accepted':orderAlert,
       'alternative_rejected':orderAlert,
-      'order_ready_for_pickup':orderAlert
+      'order_ready_for_pickup':orderAlert,
+      'order_out_for_delivery':orderAlert
     };
 
     const eventConfig = soundMap[record.event];

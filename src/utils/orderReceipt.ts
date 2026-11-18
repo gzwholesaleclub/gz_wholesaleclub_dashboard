@@ -25,6 +25,7 @@ const STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
   confirmed_by_agent: "Confirmed",
   ready_to_pickup: "Ready to Pickup",
+  out_for_delivery: "Out for Delivery",
   completed: "Completed",
   cancelled: "Cancelled",
   rejected: "Rejected",
@@ -78,9 +79,12 @@ function drawReceipt(doc: jsPDF, order: OrderDetailView): number {
   row("Payment", PAYMENT_LABELS[order.payment_method || ""] || order.payment_method || "-");
   row("Payment status", PAYMENT_STATUS_LABELS[order.payment_status || ""] || order.payment_status || "-");
 
-  const location = [order.pickup_location_name, order.pickup_location_address].filter(Boolean).join(", ");
+  const isDelivery = order.fulfillment_type === "delivery";
+  const location = isDelivery
+    ? order.delivery_address || ""
+    : [order.pickup_location_name, order.pickup_location_address].filter(Boolean).join(", ");
   if (location) {
-    doc.text("Pickup:", MARGIN, y);
+    doc.text(isDelivery ? "Deliver to:" : "Pickup:", MARGIN, y);
     const lines = doc.splitTextToSize(location, PAGE_WIDTH - 2 * MARGIN - 12);
     doc.text(lines, rightX, y, { align: "right" });
     y += lines.length * 3.5 + 0.5;
@@ -111,6 +115,7 @@ function drawReceipt(doc: jsPDF, order: OrderDetailView): number {
   doc.setFontSize(8);
   row("Subtotal", formatUSD(order.subtotal_amount || 0));
   row("Tax", formatUSD(order.tax_amount || 0));
+  if (isDelivery) row("Delivery fee", formatUSD(order.delivery_fee || 0));
   if (order.total_points_redeemed) row("Points redeemed", order.total_points_redeemed.toLocaleString());
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);

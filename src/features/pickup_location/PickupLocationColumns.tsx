@@ -1,7 +1,8 @@
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Edit, Trash2 } from "lucide-react";
+import { Edit, Trash2, Map } from "lucide-react";
+import { Link } from "react-router";
 import { PickupLocationForm } from "./PickupLocationForm";
 import { useDeletePickupLocation } from "./usePickupLocations";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -28,6 +29,13 @@ function PickupLocationActions({ pickupLocation }: { pickupLocation: PickupLocat
   return (
     <>
       <div className="flex items-center space-x-2">
+        {pickupLocation.delivery_enabled && (
+          <Button variant="ghost" size="sm" asChild title="Delivery zones">
+            <Link to={`/dashboard/pickup-locations/${pickupLocation.id}/delivery-zones`}>
+              <Map className="h-4 w-4" />
+            </Link>
+          </Button>
+        )}
         <PickupLocationForm id={pickupLocation.id}>
           <Button variant="ghost" size="sm">
             <Edit className="h-4 w-4" />
@@ -98,6 +106,16 @@ export const PickupLocationColumns: ColumnDef<PickupLocationWithProfile>[] = [
         <Badge variant="outline">Inactive</Badge>
       );
     },
+  },
+  {
+    id: "fulfilment",
+    header: "Fulfilment",
+    cell: ({ row }) => (
+      <div className="flex gap-1">
+        {row.original.pickup_enabled && <Badge variant="outline">Pickup</Badge>}
+        {row.original.delivery_enabled && <Badge variant="outline">Delivery</Badge>}
+      </div>
+    ),
   },
   {
     accessorKey: "allowed_payment_methods",

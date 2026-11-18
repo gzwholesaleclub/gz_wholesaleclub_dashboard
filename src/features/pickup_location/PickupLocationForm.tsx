@@ -39,7 +39,12 @@ const pickupLocationFormSchema = z.object({
     .min(5, "Address must be at least 5 characters"),
   // agent_user_id: z.string().min(1, "Agent is required"),
   is_active: z.boolean().optional(),
+  pickup_enabled: z.boolean(),
+  delivery_enabled: z.boolean(),
   allowed_payment_methods: z.array(z.enum(["points", "cash_at_pickup", "card"])),
+}).refine((d) => d.pickup_enabled || d.delivery_enabled, {
+  message: "Enable pickup, delivery, or both",
+  path: ["pickup_enabled"],
 });
 
 type PickupLocationFormData = z.infer<typeof pickupLocationFormSchema>;
@@ -67,6 +72,8 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
       name_fr: "",
       address: "",
       address_fr: "",
+      pickup_enabled: true,
+      delivery_enabled: false,
       allowed_payment_methods: ['cash_at_pickup', 'card', 'points'],
     },
   });
@@ -109,6 +116,8 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
         address_fr: pickupLocation.address_fr || "",
         // agent_user_id: pickupLocation.agent_user_id || undefined,
         is_active: pickupLocation.is_active ?? true,
+        pickup_enabled: pickupLocation.pickup_enabled ?? true,
+        delivery_enabled: pickupLocation.delivery_enabled ?? false,
         allowed_payment_methods: pickupLocation.allowed_payment_methods || ['cash_at_pickup', 'card', 'points'],
       });
     }
@@ -193,6 +202,37 @@ export function PickupLocationForm({ id, children }: PickupLocationFormProps) {
               }}
             />
             <FieldLabel htmlFor="is_active">Active</FieldLabel>
+          </div>
+
+          <div className="space-y-2">
+            <FieldLabel>Fulfilment</FieldLabel>
+            {(
+              [
+                { id: "pickup_enabled", label: "Pickup available" },
+                { id: "delivery_enabled", label: "Delivery available" },
+              ] as const
+            ).map((opt) => (
+              <div key={opt.id} className="flex items-center gap-2">
+                <Checkbox
+                  id={opt.id}
+                  checked={form.watch(opt.id)}
+                  onCheckedChange={(checked) =>
+                    form.setValue(opt.id, checked === true, { shouldDirty: true, shouldValidate: true })
+                  }
+                />
+                <FieldLabel htmlFor={opt.id}>{opt.label}</FieldLabel>
+              </div>
+            ))}
+            {form.formState.errors.pickup_enabled && (
+              <p className="text-xs text-red-600">{form.formState.errors.pickup_enabled.message}</p>
+            )}
+            {form.watch("delivery_enabled") && (
+              <p className="text-xs text-muted-foreground">
+                {id
+                  ? "Use the map icon in the locations table to draw delivery zones."
+                  : "Save the location first, then draw its delivery zones."}
+              </p>
+            )}
           </div>
 
           <div className="space-y-3">

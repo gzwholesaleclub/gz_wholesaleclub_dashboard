@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.177.0/http/server.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import twilio from "npm:twilio"
 
-const ALLOWED_EVENTS = ['order_confirmed','alternative_suggested', 'order_ready_for_pickup'];
+const ALLOWED_EVENTS = ['order_confirmed','alternative_suggested', 'order_ready_for_pickup', 'order_out_for_delivery'];
 
 serve(async (req) => {
   try {

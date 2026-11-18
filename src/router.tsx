@@ -15,6 +15,7 @@ const CustomersPage = lazy(() => import("./pages/CustomersPage"));
 const CustomerDetailPage = lazy(() => import("./pages/CustomerDetailPage"));
 const AgentsPage = lazy(() => import("./pages/AgentsPage"));
 const PickupLocationsPage = lazy(() => import("./pages/PickupLocationsPage"));
+const DeliveryZonesPage = lazy(() => import("./pages/DeliveryZonesPage"));
 const OrdersPage = lazy(() => import("./pages/OrdersPage"));
 const OrderDetailPage = lazy(() => import("./pages/OrderDetailPage"));
 const TransactionsPage = lazy(() => import("./pages/TransactionsPage"));
@@ -87,6 +88,10 @@ export const router = createBrowserRouter([
           {
             path: "pickup-locations",
             element: <PickupLocationsPage />,
+          },
+          {
+            path: "pickup-locations/:id/delivery-zones",
+            element: <DeliveryZonesPage />,
           },
           {
             path: "orders",

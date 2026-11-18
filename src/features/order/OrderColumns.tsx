@@ -117,6 +117,7 @@ export const OrderColumns: ColumnDef<OrderWithRelations>[] = [
           status === 'completed' ? 'bg-green-100 text-green-800' :
           status === 'confirmed_by_agent' ? 'bg-blue-100 text-blue-800' :
           status === 'ready_to_pickup' ? 'bg-cyan-100 text-cyan-800' :
+          status === 'out_for_delivery' ? 'bg-indigo-100 text-indigo-800' :
           status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
           status === 'cancelled' ? 'bg-red-100 text-red-800' :
           'bg-gray-100 text-gray-800'
@@ -124,6 +125,7 @@ export const OrderColumns: ColumnDef<OrderWithRelations>[] = [
           {status === 'pending' ? 'Pending' :
            status === 'confirmed_by_agent' ? 'Confirmed' :
            status === 'ready_to_pickup' ? 'Ready to Pickup' :
+           status === 'out_for_delivery' ? 'Out for Delivery' :
            status === 'completed' ? 'Completed' :
            status === 'cancelled' ? 'Cancelled' :
            status}

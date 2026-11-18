@@ -103,6 +103,8 @@ const OrderDetailPage = () => {
         return "bg-blue-100 text-blue-800";
       case "ready_to_pickup":
         return "bg-cyan-100 text-cyan-800";
+      case "out_for_delivery":
+        return "bg-indigo-100 text-indigo-800";
       case "pending":
         return "bg-yellow-100 text-yellow-800";
       case "cancelled":
@@ -133,6 +135,8 @@ const OrderDetailPage = () => {
         return "Confirmed";
       case "ready_to_pickup":
         return "Ready to Pickup";
+      case "out_for_delivery":
+        return "Out for Delivery";
       case "completed":
         return "Completed";
       case "cancelled":
@@ -147,7 +151,7 @@ const OrderDetailPage = () => {
       case "points":
         return "Points";
       case "cash_at_pickup":
-        return "Cash at Pickup";
+        return order?.fulfillment_type === "delivery" ? "Cash on Delivery" : "Cash at Pickup";
       case "card":
         return "Card";
       default:
@@ -254,11 +258,39 @@ const OrderDetailPage = () => {
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-sm font-medium text-gray-500">Pickup Location</dt>
+                          <dt className="text-sm font-medium text-gray-500">
+                            {order.fulfillment_type === "delivery" ? "Fulfilled from" : "Pickup Location"}
+                          </dt>
                           <dd className="mt-1 text-sm text-gray-900">
                             {order.pickup_location_name || "N/A"}
                           </dd>
                         </div>
+                        {order.fulfillment_type === "delivery" && (
+                          <div className="sm:col-span-2">
+                            <dt className="text-sm font-medium text-gray-500">
+                              Deliver to{order.delivery_zone_name ? ` (${order.delivery_zone_name})` : ""}
+                            </dt>
+                            <dd className="mt-1 text-sm text-gray-900">
+                              {order.delivery_address || "N/A"}
+                              {order.delivery_lat != null && order.delivery_lng != null && (
+                                <>
+                                  {" "}
+                                  <a
+                                    className="text-blue-600 underline"
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    href={`https://www.openstreetmap.org/?mlat=${order.delivery_lat}&mlon=${order.delivery_lng}#map=17/${order.delivery_lat}/${order.delivery_lng}`}
+                                  >
+                                    View on map
+                                  </a>
+                                </>
+                              )}
+                              {order.delivery_notes && (
+                                <span className="block text-gray-500">Notes: {order.delivery_notes}</span>
+                              )}
+                            </dd>
+                          </div>
+                        )}
                         <div>
                           <dt className="text-sm font-medium text-gray-500">Payment Method</dt>
                           <dd className="mt-1">
@@ -388,6 +420,14 @@ const OrderDetailPage = () => {
                             </dd>
                           </div>
 
+                          {order.fulfillment_type === "delivery" && (
+                            <div className="flex justify-between items-center py-2 border-b border-gray-200">
+                              <dt className="text-sm text-gray-600">Delivery fee</dt>
+                              <dd className="text-sm font-medium text-gray-900">
+                                {formatUSD(order.delivery_fee ?? 0)}
+                              </dd>
+                            </div>
+                          )}
 
                           <div className="flex justify-between items-center py-3">
                             <dt className="text-base font-semibold text-gray-900">Total Amount</dt>
