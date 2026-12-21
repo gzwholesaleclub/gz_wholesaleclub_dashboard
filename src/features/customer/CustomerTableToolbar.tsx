@@ -80,6 +80,30 @@ export function CustomerTableToolbar({ onRefetch, isLoading = false }: CustomerT
       </Select>
 
       <Select
+        value={params.get("phone") || "all"}
+        onValueChange={(value) => {
+          setParams(prev => {
+            if (value === "all") {
+              prev.delete("phone");
+            } else {
+              prev.set("phone", value);
+            }
+            prev.set("page", "1");
+            return prev;
+          });
+        }}
+      >
+        <SelectTrigger className="w-[180px]">
+          <SelectValue placeholder="All Phones" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All Phones</SelectItem>
+          <SelectItem value="verified">Phone Verified</SelectItem>
+          <SelectItem value="unverified">Phone Not Verified</SelectItem>
+        </SelectContent>
+      </Select>
+
+      <Select
         value={params.get("sort") || "full_name-asc"}
         onValueChange={(value) => {
           setParams(prev => {

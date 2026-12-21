@@ -1368,6 +1368,7 @@ export type Database = {
           id: string
           is_deleted: boolean | null
           is_email_verified: boolean | null
+          is_phone_verified: boolean
           is_registered: boolean
           last_name: string | null
           membership_end_date: string | null
@@ -1404,6 +1405,7 @@ export type Database = {
           id: string
           is_deleted?: boolean | null
           is_email_verified?: boolean | null
+          is_phone_verified?: boolean
           is_registered?: boolean
           last_name?: string | null
           membership_end_date?: string | null
@@ -1442,6 +1444,7 @@ export type Database = {
           id?: string
           is_deleted?: boolean | null
           is_email_verified?: boolean | null
+          is_phone_verified?: boolean
           is_registered?: boolean
           last_name?: string | null
           membership_end_date?: string | null
@@ -1925,6 +1928,22 @@ export type Database = {
           p_reason?: string
         }
         Returns: undefined
+      }
+      admin_complete_registration: {
+        Args: {
+          p_address: string
+          p_city: string
+          p_email: string
+          p_first_name?: string
+          p_last_name?: string
+          p_location_id: string
+          p_nationality: string
+          p_postal_code: string
+          p_referral_code?: string
+          p_state: string
+          p_user_id: string
+        }
+        Returns: Json
       }
       apply_coupon: { Args: { p_coupon_code: string }; Returns: Json }
       assert_not_blocked: { Args: never; Returns: undefined }

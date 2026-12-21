@@ -33,6 +33,8 @@ import { useMembershipPayments } from "@/features/membership_payments/useMembers
 import { MembershipPaymentTable } from "@/features/membership_payments/membershipPaymentTable";
 import { MembershipPaymentColumns } from "@/features/membership_payments/membershipPaymentColumns";
 import { PAGE_SIZE } from "@/utils/constants";
+import { ApplyCouponDialog } from "@/features/customer/ApplyCouponDialog";
+import { CompleteRegistrationDialog } from "@/features/customer/CompleteRegistrationDialog";
 
 const CustomerDetailPage = () => {
   const { id } = useParams<{ id: string }>();
@@ -193,6 +195,10 @@ const CustomerDetailPage = () => {
                       Edit Customer
                     </Button>
                   </CustomerForm> */}
+                  {!customer.is_registered && <CompleteRegistrationDialog key={customer.id} customer={customer} />}
+                  {customer.is_registered && customer.membership_status !== "active" && (
+                    <ApplyCouponDialog customerId={customer.id} customerName={customer.full_name} />
+                  )}
                   <Button
                     variant={
                       (customer as any).blocked ? "default" : "destructive"
@@ -303,6 +309,22 @@ const CustomerDetailPage = () => {
                             {formatMembershipStatus(
                               customer.membership_status || ""
                             )}
+                          </Badge>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-sm font-medium text-gray-500 flex items-center">
+                          Registration
+                        </dt>
+                        <dd className="mt-1">
+                          <Badge
+                            className={
+                              customer.is_registered
+                                ? "bg-green-100 text-green-800"
+                                : "bg-yellow-100 text-yellow-800"
+                            }
+                          >
+                            {customer.is_registered ? "Completed" : "Not Completed"}
                           </Badge>
                         </dd>
                       </div>

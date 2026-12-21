@@ -25,10 +25,11 @@ export function useCustomers() {
   const sort = searchParams.get("sort");
   const membershipStatus = searchParams.get("status");
   const membershipType = searchParams.get("type");
+  const phone = searchParams.get("phone");
   const page = Number(searchParams.get("page") ?? 1);
 
   return useQuery({
-    queryKey: ["customers", page, PAGE_SIZE, search, sort, membershipStatus, membershipType],
+    queryKey: ["customers", page, PAGE_SIZE, search, sort, membershipStatus, membershipType, phone],
     queryFn: async (): Promise<{ data: Customer[]; totalCount: number }> => {
       let query = supabase
         .from("profiles")
@@ -50,6 +51,11 @@ export function useCustomers() {
       // 📋 Filter by membership type
       if (membershipType) {
         query = query.eq("membership_type", membershipType);
+      }
+
+      // 📱 Filter by phone verification
+      if (phone) {
+        query = query.eq("is_phone_verified", phone === "verified");
       }
 
       // 🔃 Sort (example: membership_id-asc)

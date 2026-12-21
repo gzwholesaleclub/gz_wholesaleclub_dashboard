@@ -50,6 +50,22 @@ export const CustomerColumns: ColumnDef<Customer>[] = [
     header: "Full Name",
   },
   {
+    accessorKey: "is_phone_verified",
+    header: "Phone Verified",
+    cell: ({ row }) => {
+      const verified = row.original.is_phone_verified;
+      // Missing until the is_phone_verified migration is applied
+      if (verified === undefined) return <span className="text-gray-400">-</span>;
+      return (
+        <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+          verified ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
+        }`}>
+          {verified ? 'Verified' : 'Not Verified'}
+        </span>
+      );
+    },
+  },
+  {
     accessorKey: "membership_status",
     header: "Membership Status",
     cell: ({ row }) => {
