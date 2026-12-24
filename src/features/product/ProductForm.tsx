@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -25,7 +25,8 @@ import { useAllBrands } from "../brand/useBrands";
 import { useAllTaxes } from "../tax/useTaxes";
 import { useAllPickupLocations } from "../pickup_location/usePickupLocations";
 import { FieldLabel } from "@/components/ui/field";
-import SingleFileUpload from "@/components/SingleFileUpload";
+import ProductImagesUpload from "./ProductImagesUpload";
+import { deleteUnusedProductImages, MAX_PRODUCT_IMAGES } from "./productImages";
 import { Plus, Trash2 } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
@@ -41,7 +42,7 @@ const productFormSchema = z.object({
   brand_id: z.string().min(1, "Brand is required"),
   quantity_label: z.string().optional(),
   category_id: z.string().min(1, "Category is required"),
-  image_url: z.string("Image is required").min(1, "Image is required"),
+  image_urls: z.array(z.string()).min(1, "At least one image is required").max(MAX_PRODUCT_IMAGES),
   tax_id: z.string().optional().nullable(),
   is_active: z.boolean(),
 });
@@ -53,6 +54,14 @@ interface ProductFormProps {
   id?: string;
 }
 
+// Cover image first, then the additional images in order
+const getSavedImages = (product?: any): string[] => [
+  ...(product?.image_url ? [product.image_url] : []),
+  ...[...(product?.product_images ?? [])]
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((image) => image.image_url),
+];
+
 const getDefaultValues = (product?: any) => ({
   name_en: product?.name_en ?? "",
   name_fr: product?.name_fr ?? "",
@@ -60,13 +69,16 @@ const getDefaultValues = (product?: any) => ({
   category_id: product?.category_id ?? "",
   quantity_label: product?.quantity_label ?? "",
   points_earned: product?.points_earned ?? undefined,
-  image_url: product?.image_url ?? "",
+  image_urls: getSavedImages(product),
   tax_id: product?.tax_id ?? null,
   is_active: product?.is_active ?? true,
 });
 
 export function ProductForm({ children, id }: ProductFormProps) {
   const [open, setOpen] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  // Files uploaded since the last save
+  const sessionUploads = useRef<string[]>([]);
 
   const { data: productData } = useProductWithInventory(id, { enabled: !!id && open });
   const upsertProductWithInventory = useUpsertProductWithInventory();
@@ -102,7 +114,21 @@ export function ProductForm({ children, id }: ProductFormProps) {
     formState: { errors },
     setValue,
     watch,
+    getValues,
   } = form;
+
+  const handleOpenChange = (next: boolean) => {
+    // Closing mid-save could delete files that are being saved
+    if (!next && upsertProductWithInventory.isPending) return;
+
+    if (!next) {
+      const discarded = sessionUploads.current;
+      sessionUploads.current = [];
+      setValue("image_urls", getValues("image_urls").filter((url) => !discarded.includes(url)));
+      void deleteUnusedProductImages(discarded);
+    }
+    setOpen(next);
+  };
 
   useEffect(() => {
     if (productData && open) {
@@ -204,7 +230,8 @@ export function ProductForm({ children, id }: ProductFormProps) {
         p_brand_id: values.brand_id,
         p_category_id: values.category_id,
         p_quantity_label: values.quantity_label,
-        p_image_url: values.image_url,
+        p_image_url: values.image_urls[0],
+        p_gallery_urls: values.image_urls.slice(1),
         p_tax_id: values.tax_id,
         p_is_active: values.is_active,
         p_inventory: localInventory.map(item => ({
@@ -216,6 +243,12 @@ export function ProductForm({ children, id }: ProductFormProps) {
         }))
       });
 
+      // Only now is it safe to delete files the product no longer uses
+      const replaced = [...getSavedImages(productData), ...sessionUploads.current]
+        .filter((url) => !values.image_urls.includes(url));
+      sessionUploads.current = [];
+      void deleteUnusedProductImages(replaced);
+
       setOpen(false);
       reset();
     } catch (error: any) {
@@ -225,7 +258,7 @@ export function ProductForm({ children, id }: ProductFormProps) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
@@ -250,17 +283,16 @@ export function ProductForm({ children, id }: ProductFormProps) {
               </p>
             )}
           </div>
-          <div>
-            <SingleFileUpload
-              value={watch("image_url")}
-              onChange={(url) => setValue("image_url", url || "", { shouldValidate: true })}
-              accept="image/*"
-              label="Product Image"
-              bucket="images"
-              folder="product"
-              error={errors.image_url?.message}
-            />
-          </div>
+          <ProductImagesUpload
+            value={watch("image_urls")}
+            onChange={(urls) => setValue("image_urls", urls, { shouldValidate: true })}
+            onUploaded={(urls) => {
+              sessionUploads.current.push(...urls);
+              setValue("image_urls", [...getValues("image_urls"), ...urls], { shouldValidate: true });
+            }}
+            onUploadingChange={setUploadingImages}
+            error={errors.image_urls?.message}
+          />
 
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -573,11 +605,11 @@ export function ProductForm({ children, id }: ProductFormProps) {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={upsertProductWithInventory.isPending}>
+            <Button type="submit" disabled={upsertProductWithInventory.isPending || uploadingImages}>
               {id ? "Edit Product" : "Create Product"}
             </Button>
           </div>

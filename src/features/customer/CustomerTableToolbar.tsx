@@ -124,6 +124,29 @@ export function CustomerTableToolbar({ onRefetch, isLoading = false }: CustomerT
         </SelectContent>
       </Select>
 
+      <Select
+        value={params.get("archived") === "1" ? "archived" : "active"}
+        onValueChange={(value) => {
+          setParams(prev => {
+            if (value === "archived") {
+              prev.set("archived", "1");
+            } else {
+              prev.delete("archived");
+            }
+            prev.set("page", "1");
+            return prev;
+          });
+        }}
+      >
+        <SelectTrigger className="w-[180px]">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="active">Active Customers</SelectItem>
+          <SelectItem value="archived">Archived Customers</SelectItem>
+        </SelectContent>
+      </Select>
+
       {onRefetch && (
         <RefetchButton onRefetch={onRefetch} isLoading={isLoading} />
       )}
