@@ -1,7 +1,10 @@
 // features/customers/customerColumns.tsx
 import { type ColumnDef } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
-import { Eye } from "lucide-react";
+import { Eye, Archive, ArchiveRestore } from "lucide-react";
+import { useState } from "react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useArchiveCustomer } from "./useCustomers";
 // import { CustomerForm } from "./CustomerForm";
 import type { Tables } from "../../types/supabase";
 import { Link } from "react-router";
@@ -9,6 +12,9 @@ import { Link } from "react-router";
 type Customer = Tables<"profiles">;
 
 function CustomerActions({ customer }: { customer: Customer }) {
+  const archiveCustomer = useArchiveCustomer();
+  const [open, setOpen] = useState(false);
+  const isArchived = !!customer.is_deleted;
 
   return (
     <>
@@ -24,7 +30,33 @@ function CustomerActions({ customer }: { customer: Customer }) {
             <Eye className="h-4 w-4" />
           </Link>
         </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          title={isArchived ? "Restore customer" : "Archive customer"}
+          disabled={archiveCustomer.isPending}
+          onClick={() => setOpen(true)}
+        >
+          {isArchived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+        </Button>
       </div>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={isArchived ? "Restore Customer" : "Archive Customer"}
+        description={
+          isArchived
+            ? `Restore "${customer.full_name}" to the active customers list?`
+            : `Archive "${customer.full_name}"? They will be hidden from the customers list but can be restored from the archived list.`
+        }
+        confirmText={isArchived ? "Restore" : "Archive"}
+        cancelText="Cancel"
+        onConfirm={() => {
+          archiveCustomer.mutate({ id: customer.id, archive: !isArchived });
+          setOpen(false);
+        }}
+        variant={isArchived ? "default" : "destructive"}
+      />
     </>
   );
 }
